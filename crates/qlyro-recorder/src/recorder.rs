@@ -1,0 +1,217 @@
+use std::io::Read;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use x11rb::connection::Connection;
+use x11rb::protocol::Event;
+use x11rb::protocol::xfixes;
+use x11rb::protocol::xproto::{ConnectionExt as _, Property, Timestamp, Window};
+
+use crate::capture::Capture;
+use crate::history::Copied;
+use crate::now_micros;
+use crate::offer::{Offer, Transfers};
+use crate::saver::{Job, Saver};
+use crate::x::X;
+
+/// GNOME offers what it kept of a closed app's copy within this time.
+const LEFTOVER_WAIT: Duration = Duration::from_millis(100);
+
+/// Talks to the clipboard. It never waits for the disk, or it could miss the next copy.
+pub struct Recorder {
+    x: X,
+    window: Window,
+    saver: Saver,
+    captures: Vec<Capture>,
+    newest: i64,
+    /// Set when the clipboard became empty: when to act, and the X server time to act with.
+    emptied: Option<(Instant, Timestamp)>,
+    offer: Option<Offer>,
+    transfers: Transfers,
+}
+
+impl Recorder {
+    /// `newest` is the latest copy already in the history.
+    pub fn new(saver: Saver, newest: i64) -> Result<Self> {
+        let x = X::connect()?;
+        let window = x.window()?;
+        x.watch_clipboard(window)?;
+        Ok(Self {
+            x,
+            window,
+            saver,
+            captures: Vec::new(),
+            newest,
+            emptied: None,
+            offer: None,
+            transfers: Transfers::default(),
+        })
+    }
+
+    pub fn run(mut self) -> Result<()> {
+        if self.clipboard_owner()? != 0 {
+            self.start_capture(x11rb::CURRENT_TIME, true)?;
+        }
+        println!("recording");
+        loop {
+            self.act_on_deadlines()?;
+            self.put_back()?;
+            self.x.conn.flush()?;
+            // Any call that waits for a reply can leave events in memory, where `wait` cannot see them.
+            match self.x.conn.poll_for_event().context("lost the X server")? {
+                Some(event) => self.handle(event)?,
+                None => self.wait()?,
+            }
+        }
+    }
+
+    fn wait(&self) -> Result<()> {
+        let captures = self.captures.iter().map(|c| c.deadline).min();
+        let emptied = self.emptied.map(|(at, _)| at);
+        let deadlines = [captures, emptied, self.transfers.next_deadline()];
+        let timeout = deadlines.into_iter().flatten().min().map(|at| {
+            let left = at.saturating_duration_since(Instant::now()) + Duration::from_millis(1);
+            Timespec::try_from(left).expect("deadlines are seconds away")
+        });
+        let mut sources = [
+            PollFd::new(self.x.conn.stream(), PollFlags::IN),
+            PollFd::new(&self.saver.wake, PollFlags::IN),
+        ];
+        match poll(&mut sources, timeout.as_ref()) {
+            Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn handle(&mut self, event: Event) -> Result<()> {
+        match event {
+            Event::XfixesSelectionNotify(e) => self.owner_changed(e)?,
+            Event::SelectionNotify(e) => {
+                let accepted = e.property != 0;
+                self.advance(e.requestor, |capture, x| capture.answered(x, accepted))?;
+            }
+            Event::PropertyNotify(e) if e.state == Property::NEW_VALUE => {
+                if e.atom == self.x.property {
+                    self.advance(e.window, |capture, x| capture.part_arrived(x))?;
+                }
+            }
+            Event::PropertyNotify(e) => self.transfers.part_taken(&self.x, e.window, e.atom)?,
+            Event::SelectionRequest(e) => {
+                self.transfers.answer(&self.x, self.offer.as_ref(), e)?;
+            }
+            // The message can be about an earlier loss, from before the recorder took it back.
+            Event::SelectionClear(_) if self.clipboard_owner()? != self.window => self.offer = None,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn owner_changed(&mut self, event: xfixes::SelectionNotifyEvent) -> Result<()> {
+        if event.owner == self.window {
+            return Ok(());
+        }
+        self.captures.iter_mut().for_each(Capture::supersede);
+        self.finish_captures()?;
+        if event.owner == 0 {
+            self.emptied = Some((Instant::now() + LEFTOVER_WAIT, event.timestamp));
+            return Ok(());
+        }
+        self.emptied = None;
+        self.start_capture(event.selection_timestamp, false)
+    }
+
+    fn start_capture(&mut self, time: Timestamp, at_start: bool) -> Result<()> {
+        self.newest = now_micros().max(self.newest + 1);
+        let max_bytes = self.saver.max_copy_bytes();
+        let capture = Capture::start(&self.x, self.newest, time, at_start, max_bytes)?;
+        self.captures.push(capture);
+        Ok(())
+    }
+
+    /// Lets the capture that owns `window` continue with `step`.
+    fn advance(
+        &mut self,
+        window: Window,
+        step: impl FnOnce(&mut Capture, &mut X) -> Result<()>,
+    ) -> Result<()> {
+        let Some(capture) = self.captures.iter_mut().find(|c| c.window == window) else {
+            return Ok(());
+        };
+        let known_before = capture.is_password();
+        step(capture, &mut self.x)?;
+        if capture.is_password() && !known_before {
+            self.saver.send(Job::PasswordCopied(capture.copied))?;
+        }
+        self.finish_captures()
+    }
+
+    /// Hands finished copies to the saver. One that may hold a newer copy's content:
+    /// - waits until the formats of the newer copy are known
+    /// - is dropped when the newer copy is a password, or never told its formats
+    fn finish_captures(&mut self) -> Result<()> {
+        let newest = |wanted: fn(&Capture) -> bool| {
+            let found = self.captures.iter().filter(|c| wanted(c));
+            found.map(|c| c.copied).max().unwrap_or(0)
+        };
+        let unsafe_copy = newest(|c| c.is_password() || (c.is_done() && c.offered.is_none()));
+        let unknown_copy = newest(|c| !c.is_done() && c.offered.is_none());
+        let finished =
+            |c: &mut Capture| c.may_hold(unsafe_copy) || (c.is_done() && !c.may_hold(unknown_copy));
+        for capture in self.captures.extract_if(.., finished) {
+            self.x.conn.destroy_window(capture.window)?;
+            if capture.may_hold(unsafe_copy) {
+                continue;
+            }
+            let Some(offered) = capture.offered else {
+                continue;
+            };
+            self.saver.send(Job::Copied(Copied {
+                copied: capture.copied,
+                time: capture.time,
+                at_start: capture.at_start,
+                password: offered.password,
+                bare: offered.bare,
+                formats: capture.formats,
+            }))?;
+        }
+        Ok(())
+    }
+
+    fn act_on_deadlines(&mut self) -> Result<()> {
+        let now = Instant::now();
+        for capture in self.captures.iter_mut().filter(|c| c.deadline <= now) {
+            capture.timed_out(&self.x)?;
+        }
+        self.finish_captures()?;
+        self.transfers.drop_stuck(now);
+        if let Some((_, time)) = self.emptied.take_if(|(at, _)| *at <= now) {
+            let newest = self.newest;
+            self.saver.send(Job::Emptied { newest, time })?;
+        }
+        Ok(())
+    }
+
+    fn put_back(&mut self) -> Result<()> {
+        let mut signals = [0; 16];
+        while matches!(self.saver.wake.read(&mut signals), Ok(1..)) {}
+        while let Ok(saved) = self.saver.results.try_recv() {
+            if saved.newest != self.newest {
+                continue;
+            }
+            // The X server ignores this if another app copied something after `time`.
+            self.x
+                .conn
+                .set_selection_owner(self.window, self.x.clipboard, saved.time)?;
+            if self.clipboard_owner()? == self.window {
+                self.offer = Some(Offer::new(&self.x, saved.formats)?);
+            }
+        }
+        Ok(())
+    }
+
+    fn clipboard_owner(&self) -> Result<Window> {
+        let clipboard = self.x.clipboard;
+        Ok(self.x.conn.get_selection_owner(clipboard)?.reply()?.owner)
+    }
+}

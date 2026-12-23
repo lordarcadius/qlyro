@@ -1,0 +1,19 @@
+[package]
+name = "qlyro-recorder"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+blake3 = "1.8.9"
+qlyro-core = { path = "../qlyro-core" }
+rustix = { version = "1.1.7", features = ["event"] }
+x11rb = { version = "0.14.0", features = ["xfixes"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rusqlite = "0.44.0"
+tempfile = "3.27.0"
