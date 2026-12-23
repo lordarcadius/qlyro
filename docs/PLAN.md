@@ -74,7 +74,7 @@
 - `docs/TRACKER.md`: all 27 features with stage, a separate X11 and Wayland result, and the test that proves each one. Later features are listed below them.
 - `docs/DECISIONS.md`: each choice and why. `docs/BENCHMARKS.md`: speed and memory after each stage.
 - Stages 1 to 5 are each one Kronos work item: plan, checklist from the tracker, tests, review, report. You get a short summary after each.
-- Tracking stays in this project, not in your company's Jira. I commit each finished piece of work on a branch for its stage. I push only when you ask.
+- Tracking stays in this project, not in your company's Jira. I commit each finished piece of work on `main`. I push only when you ask.
 
 ## What I need from you
 - Now: nothing. You can stay in your X11 session.

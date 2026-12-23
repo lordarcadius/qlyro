@@ -10,18 +10,21 @@ pub const KEPT_TEXT_BYTES: usize = 4 * 1024 * 1024;
 /// Names for the same plain text, best first. GTK 3 apps change line endings in `text/plain`.
 const TEXT_NAMES: [&str; 4] = ["utf8_string", TEXT, "text/plain", "string"];
 
-/// Formats of the same picture. One of them is enough.
+/// The text GNOME keeps of a closed app has one of these pairs of names.
+const KEPT_TEXT_NAMES: [[&str; 2]; 2] = [[TEXT, "UTF8_STRING"], ["text/plain", "STRING"]];
+
+/// Formats of the same picture. One is enough: the one GNOME would keep, or else any other.
 const PICTURES: [&str; 13] = [
     "image/png",
-    "image/jpeg",
-    "image/jpg",
     "image/webp",
+    "image/jpeg",
+    "image/bmp",
+    "image/tiff",
+    "image/jpg",
     "image/avif",
     "image/heic",
-    "image/bmp",
     "image/x-bmp",
     "image/x-ms-bmp",
-    "image/tiff",
     "image/ico",
     "image/x-icon",
     "image/vnd.microsoft.icon",
@@ -85,7 +88,9 @@ impl Offered {
             password: find(PASSWORD_MARK).is_some(),
             bare: match real[..] {
                 [name] => name.starts_with("image/") || name == TEXT,
-                [a, b] => [[a, b], [b, a]].contains(&[TEXT, "UTF8_STRING"]),
+                [a, b] => KEPT_TEXT_NAMES
+                    .iter()
+                    .any(|kept| [[a, b], [b, a]].contains(kept)),
                 _ => false,
             },
         }
@@ -185,6 +190,10 @@ mod tests {
             wanted(&["image/bmp", "image/jpeg"]),
             pairs(&[("image/jpeg", 2)])
         );
+        assert_eq!(
+            wanted(&["image/jpeg", "image/webp"]),
+            pairs(&[("image/webp", 2)])
+        );
     }
 
     #[test]
@@ -196,6 +205,7 @@ mod tests {
     fn sees_passwords_and_leftovers() {
         assert!(offered(&[TEXT, "x-kde-passwordManagerHint"]).password);
         assert!(offered(&["TARGETS", "UTF8_STRING", TEXT]).bare);
+        assert!(offered(&["text/plain", "STRING"]).bare);
         assert!(offered(&["image/png"]).bare);
         assert!(!offered(&[TEXT, "UTF8_STRING", "text/html"]).bare);
         assert!(!offered(&["UTF8_STRING", "STRING"]).bare);

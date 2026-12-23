@@ -10,12 +10,19 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **Private mode counts from the moment of the copy.** The settings keep the time of the last change, so a copy stays private even if private mode is turned off before the copy is read or saved. After a restart, a private copy or password that is still on the clipboard stays unsaved.
 - **A copy that was cut short never replaces a full one.** When the same content is copied again and not read to the end, the item moves to the top and keeps its earlier formats.
 - **Do not trust an answer that comes late.** When a new copy arrives before the last one was read, the answer can hold the new copy's content. If the new copy is a password, or never says what it is, the older one is dropped.
-- **Known limit of that:** an app that offers only plain text, or only one picture, looks the same as a leftover on Wayland. Copying the same content from it again after a clear is not saved. GTK 3 apps, GTK 4 apps and Chrome offer more, so they are not affected. X11 shows when an app closed, so it has no such limit.
+- **On X11, a copy made by an app is never taken for a leftover.** GNOME offers a leftover only after the clipboard became empty, so the recorder can tell the two apart.
+- **Known limit on Wayland:** an app that offers only plain text, or only one picture, looks the same as a leftover. GTK 3 apps, GTK 4 apps and Chrome offer more, so they are not affected. For such an app:
+  - The same content again after a clear or a private copy is not saved.
+  - The same text as the last formatted copy brings the formatting back.
+  - The first copy after a password or private copy that could not be read is not saved.
+- **After a copy over the size limit, only text cut at 4 MB counts as its leftover.** Any other copy is saved as usual.
+- **GNOME also cuts pictures, at 210 MB.** The default limit is lower, so this matters only if the limit is raised above that. A larger picture would then be saved a second time, cut short, when its app closes.
 - **GNOME keeps only the first 4 MB of a closed app's text,** and can cut it inside a character. The recorder recognises such a text by its first 1 MB and puts the whole copy back.
 - **A put-back copy stays in memory while it is on the clipboard.** A 100 MB text needs about that much until something else is copied.
 - **Cleared content stays cleared when its app closes.** It is saved again only when it is copied again.
 - **The same content is one item.** Copying it again moves it to the top and keeps the newest formats. Files and the same path as text are different items.
-- **Keep one format of a picture.** PNG when it is offered. GIF and SVG are kept too, because PNG cannot replace them.
+- **Keep one format of a picture.** PNG when it is offered, and otherwise the one GNOME prefers, so that a leftover is always something the recorder has read. GIF and SVG are kept too, because PNG cannot replace them.
+- **A leftover has one of two pairs of names.** GNOME offers text as `text/plain;charset=utf-8` and `UTF8_STRING`, or as `text/plain` and `STRING` when the app offered only an older text format. Measured on both sessions.
 - **Leave out names that are not standard types,** such as `GTK_TEXT_BUFFER_CONTENTS`. They hold data that only works inside the app that made it.
 - **"Clear after restart" means a computer restart.** It compares the system's boot id, so a recorder crash never clears the history.
 - **The first 256 KB of an item is searchable.** Near-word search uses the first 32 KB. The whole item is always saved.
@@ -45,4 +52,5 @@ Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only
 ## 2026-12-23: Scope and approach
 - V1 follows the Clipboard Indicator flow as a standalone app. See `PLAN.md`.
 - Claude writes the code in a session. Kronos runs the tests and reviews each stage from stage 1.
+- All work is committed on `main`, without separate branches.
 - The paste helper is not approved yet. It is needed only for stage 4 on Wayland.

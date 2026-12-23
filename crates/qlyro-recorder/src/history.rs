@@ -33,38 +33,47 @@ pub struct PutBack {
 /// The latest copy, remembered to recognise what GNOME offers after its app closes.
 struct Last {
     copied: i64,
-    /// A password, a private copy, or one over the size limit. What GNOME keeps of it is not saved.
-    unsaved: bool,
+    state: State,
     prints: Prints,
 }
 
-/// Fingerprints of a copy's text and picture. They stay in memory.
+/// What became of a copy. If it was not saved, what GNOME keeps of it is not saved either.
+#[derive(PartialEq)]
+enum State {
+    Saved,
+    /// A password or a private copy.
+    Secret,
+    TooLarge,
+}
+
+/// Fingerprints of a copy's text and pictures. They stay in memory.
 #[derive(Clone, Default, PartialEq)]
 struct Prints {
     text: Option<blake3::Hash>,
     text_start: Option<blake3::Hash>,
     /// The text has the length at which GNOME cuts, give or take a part of a character.
     may_be_cut: bool,
-    picture: Option<blake3::Hash>,
+    /// All of them, because GNOME can keep another one than the first.
+    pictures: Vec<blake3::Hash>,
 }
 
 impl Prints {
     fn new(formats: &[Format]) -> Self {
         let text = formats.iter().find(|f| f.name == TEXT);
-        let picture = formats.iter().find(|f| f.name.starts_with("image/"));
+        let pictures = formats.iter().filter(|f| f.name.starts_with("image/"));
         Self {
             text: text.map(|f| print_text(&f.data)),
             text_start: text.and_then(|f| print_start(&f.data)),
             may_be_cut: text
                 .is_some_and(|f| (KEPT_TEXT_BYTES - 3..=KEPT_TEXT_BYTES).contains(&f.data.len())),
-            picture: picture.map(|f| blake3::hash(&f.data)),
+            pictures: pictures.map(|f| blake3::hash(&f.data)).collect(),
         }
     }
 
     fn has_leftover(&self, other: &Self) -> bool {
         (self.text.is_some() && self.text == other.text)
             || (other.may_be_cut && self.text_start == other.text_start)
-            || (self.picture.is_some() && self.picture == other.picture)
+            || other.pictures.iter().any(|p| self.pictures.contains(p))
     }
 }
 
@@ -115,38 +124,35 @@ impl History {
     }
 
     pub fn password_copied(&mut self, copied: i64) -> Result<()> {
-        self.remember(copied, true, Prints::default())
+        self.remember(copied, State::Secret, Prints::default())
     }
 
     pub fn copied(&mut self, copy: Copied) -> Result<Option<PutBack>> {
         let prints = Prints::new(&copy.formats);
-        if copy.bare && self.is_leftover(&copy, &prints)? {
+        let may_be_leftover = copy.bare && !copy.from_app;
+        if may_be_leftover && self.is_leftover(&copy, &prints)? {
+            self.settled = self.settled.max(copy.copied);
             let full = self.put_back(copy.copied, copy.time)?;
-            let was_removed = full.is_none() && self.last.as_ref().is_some_and(|l| !l.unsaved);
-            if !(was_removed && copy.from_app) {
-                self.settled = self.settled.max(copy.copied);
-                return Ok(full.filter(|full| full.formats != copy.formats));
-            }
+            return Ok(full.filter(|full| full.formats != copy.formats));
         }
-        let secret_at_start = copy.at_start && self.store.last_was_secret()?;
-        if copy.password || self.store.is_private(copy.copied)? || secret_at_start {
+        let is_secret = copy.password
+            || self.store.is_private(copy.copied)?
+            || (copy.at_start && self.store.last_was_secret()?);
+        if is_secret {
             self.secret = prints.clone();
-            self.remember(copy.copied, true, prints)?;
+            self.remember(copy.copied, State::Secret, prints)?;
             return Ok(None);
         }
         let Some(clip) = Clip::new(copy.formats) else {
-            if self.is_newest(copy.copied) {
-                self.last = copy.too_large.then_some(Last {
-                    copied: copy.copied,
-                    unsaved: true,
-                    prints,
-                });
+            if copy.too_large {
+                self.remember(copy.copied, State::TooLarge, prints)?;
+            } else if self.is_newest(copy.copied) {
+                self.last = None;
             }
             return Ok(None);
         };
-        self.remember(copy.copied, false, prints)?;
-        // With trim on, what GNOME kept of a saved copy cannot be recognised after a restart.
-        let may_be_leftover = copy.at_start && copy.bare;
+        self.remember(copy.copied, State::Saved, prints)?;
+        // A leftover is not always recognised: it can be read late, or trimmed before a restart.
         let clip = if copy.cut_short || may_be_leftover {
             clip.cut_short()
         } else {
@@ -169,8 +175,9 @@ impl History {
         self.last.as_ref().is_none_or(|last| last.copied <= copied)
     }
 
-    fn remember(&mut self, copied: i64, secret: bool, prints: Prints) -> Result<()> {
+    fn remember(&mut self, copied: i64, state: State, prints: Prints) -> Result<()> {
         if self.is_newest(copied) {
+            let secret = state == State::Secret;
             // A public copy says nothing about a newer one that is still on its way.
             if secret || copied >= self.started {
                 self.store.set_last_was_secret(secret)?;
@@ -178,7 +185,7 @@ impl History {
             self.settled = copied;
             self.last = Some(Last {
                 copied,
-                unsaved: secret,
+                state,
                 prints,
             });
         }
@@ -192,7 +199,9 @@ impl History {
         }
         Ok(match &self.last {
             Some(last) if last.copied > copy.copied => self.secret.has_leftover(prints),
-            Some(last) if last.unsaved && last.prints == Prints::default() => {
+            Some(last) if last.state == State::TooLarge => prints.may_be_cut,
+            // Its content was never read, so this can be it.
+            Some(last) if last.state == State::Secret && last.prints == Prints::default() => {
                 self.last = None;
                 true
             }
@@ -214,7 +223,7 @@ impl History {
         if is_leftover {
             self.last = Some(Last {
                 copied: newest.copied,
-                unsaved: false,
+                state: State::Saved,
                 prints: saved,
             });
         }
@@ -222,7 +231,8 @@ impl History {
     }
 
     fn put_back(&self, newest: i64, time: Timestamp) -> Result<Option<PutBack>> {
-        let Some(last) = self.last.as_ref().filter(|last| !last.unsaved) else {
+        let saved = |last: &&Last| last.state == State::Saved;
+        let Some(last) = self.last.as_ref().filter(saved) else {
             return Ok(None);
         };
         let formats = self.store.formats(last.copied)?;
@@ -427,5 +437,68 @@ mod tests {
             .unwrap();
         assert_eq!(texts(&history), ["cell", "slow"]);
         assert!(history.copied(copy(6, &RICH[..1])).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_copy_over_the_limit_hides_only_what_gnome_cut_from_it() {
+        let (_dir, mut history) = history();
+        let too_large = |copied| Copied {
+            too_large: true,
+            ..copy(copied, &[])
+        };
+        let cut = "x".repeat(KEPT_TEXT_BYTES);
+        history.copied(too_large(1)).unwrap();
+        history
+            .copied(copy(2, &[("image/png", "screenshot")]))
+            .unwrap();
+        assert_eq!(texts(&history).len(), 1);
+        history.copied(too_large(3)).unwrap();
+        history.copied(copy(4, &[(TEXT, "short")])).unwrap();
+        assert_eq!(texts(&history).len(), 2);
+        history.copied(too_large(5)).unwrap();
+        history.copied(copy(6, &[(TEXT, &cut)])).unwrap();
+        assert_eq!(texts(&history).len(), 2);
+        history.copied(copy(7, &[(TEXT, "next")])).unwrap();
+        assert_eq!(texts(&history).len(), 3);
+    }
+
+    #[test]
+    fn a_copy_made_by_an_app_is_never_a_leftover() {
+        let (_dir, mut history) = history();
+        let from_app = |copied, formats: &[(&str, &str)]| Copied {
+            from_app: true,
+            ..copy(copied, formats)
+        };
+        history.copied(from_app(1, &RICH)).unwrap();
+        let back = history.copied(from_app(2, &RICH[..1])).unwrap();
+        assert!(back.is_none());
+        assert_eq!(history.store.formats(2).unwrap().unwrap().len(), 1);
+        history.password_copied(3).unwrap();
+        history.copied(from_app(4, &[(TEXT, "public")])).unwrap();
+        assert_eq!(texts(&history), ["public", "cell"]);
+    }
+
+    #[test]
+    fn a_leftover_picture_can_be_any_format_of_the_copy() {
+        let (_dir, mut history) = history();
+        let drawing = [("image/png", "pixels"), ("image/svg+xml", "<svg/>")];
+        history.copied(copy(1, &drawing)).unwrap();
+        let back = history.copied(copy(2, &drawing[1..])).unwrap();
+        assert_eq!(back.unwrap().formats.len(), 2);
+        set_private(&mut history, true);
+        history.copied(copy(3, &drawing)).unwrap();
+        set_private(&mut history, false);
+        history.copied(copy(now_micros(), &drawing[1..])).unwrap();
+        assert_eq!(texts(&history).len(), 1);
+    }
+
+    #[test]
+    fn a_leftover_read_after_the_next_copy_keeps_all_formats() {
+        let (_dir, mut history) = history();
+        history.copied(copy(1, &RICH)).unwrap();
+        history.copied(copy(3, &[(TEXT, "next")])).unwrap();
+        history.copied(copy(2, &RICH[..1])).unwrap();
+        assert_eq!(texts(&history), ["next", "cell"]);
+        assert_eq!(history.store.formats(2).unwrap().unwrap().len(), 2);
     }
 }

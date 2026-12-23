@@ -157,6 +157,59 @@ fn skips_a_copy_over_the_size_limit() {
 }
 
 #[test]
+fn saves_the_next_copy_after_one_over_the_size_limit() {
+    let session = Session::recording();
+    session.change_settings(|s| s.max_copy_mb = 1);
+    let app = session.app();
+    let screenshot = Copy::of(&[("image/png", b"\x89PNG screenshot")]);
+    for (count, next) in [
+        (1, leftover("first")),
+        (2, screenshot),
+        (3, leftover("last")),
+    ] {
+        app.copy_text(&"x".repeat(2_000_000));
+        settle();
+        app.copy(next);
+        session.wait_for_items(count);
+        settle();
+        assert_eq!(session.items().len(), count);
+    }
+}
+
+#[test]
+fn leaves_plain_text_from_an_app_on_the_clipboard() {
+    let session = Session::recording();
+    let (app, plain_app) = (session.app(), session.app());
+    app.copy(Copy::of(&[
+        ("UTF8_STRING", b"cell"),
+        ("text/html", b"<b>cell</b>"),
+    ]));
+    session.wait_for_items(1);
+    plain_app.copy(leftover("cell"));
+    settle();
+    assert_eq!(paste(&session.display, "text/html"), None);
+    let items = session.items();
+    assert_eq!(session.formats(&items[0]), [format(TEXT, b"cell")]);
+}
+
+#[test]
+fn keeps_all_formats_when_gnome_offers_its_copy_late() {
+    let session = Session::recording();
+    let (app, gnome) = (session.app(), session.app());
+    app.copy(Copy::of(&[
+        ("UTF8_STRING", b"cell"),
+        ("text/html", b"<b>cell</b>"),
+    ]));
+    let items = session.wait_for_items(1);
+    app.close();
+    let html = || paste(&session.display, "text/html").is_some();
+    wait_until("the full copy", html);
+    gnome.copy(leftover("cell"));
+    wait_until("the full copy again", html);
+    assert_eq!(session.formats(&items[0]).len(), 2);
+}
+
+#[test]
 fn never_saves_a_password() {
     let mut session = Session::recording();
     let (manager, gnome) = (session.app(), session.app());
@@ -202,6 +255,24 @@ fn never_saves_a_password_sent_as_an_earlier_copy() {
     settle();
     manager.copy_text("not a password");
     session.wait_for_items(1);
+}
+
+#[test]
+fn never_saves_a_password_without_a_modern_text_format() {
+    let session = Session::recording();
+    let (manager, gnome) = (session.app(), session.app());
+    manager.copy(Copy::of(&[
+        ("text/plain", b"hunter2"),
+        (PASSWORD_MARK, b"secret"),
+    ]));
+    settle();
+    manager.close();
+    gnome.copy(Copy::of(&[
+        ("text/plain", b"hunter2"),
+        ("STRING", b"hunter2"),
+    ]));
+    settle();
+    assert!(session.items().is_empty());
 }
 
 #[test]

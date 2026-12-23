@@ -285,7 +285,12 @@ fn serve(conn: &RustConnection, window: Window, copies: &Receiver<Copy>, owned: 
                 assert_eq!(owner.unwrap().owner, window);
                 owned.send(()).unwrap();
             }
-            Err(TryRecvError::Disconnected) => return,
+            Err(TryRecvError::Disconnected) => {
+                // GNOME takes the clipboard only after the X server says that the app is gone.
+                conn.destroy_window(window).unwrap();
+                conn.sync().unwrap();
+                return;
+            }
             Err(TryRecvError::Empty) => {}
         }
         while let Some(event) = released.take().or_else(|| conn.poll_for_event().unwrap()) {

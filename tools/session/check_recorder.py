@@ -169,10 +169,61 @@ class Check:
         self.session.stop(app)
         self.stays_unsaved("a private copy is not saved, even after its app closes", "/etc/hostname", before)
 
-    def stays_unsaved(self, name, text, before):
-        """The text must be on the clipboard, or the copy never happened."""
+    def leftovers(self):
+        """What GNOME offers after an app closes, for copies that are not plain text."""
+        def is_drawing(formats):
+            return set(formats) == {"image/png", "image/svg+xml"}
+
+        app = self.session.run(sys.executable, os.path.join(HERE, "copier.py"))
+        self.copy_until("a drawing", [("0",)], is_drawing)
+        self.session.stop(app)
+        self.comes_back("all formats of the drawing after its app closes", "image/png")
+
+        app = self.session.run(sys.executable, os.path.join(HERE, "copier.py"))
+        self.copy_until("the next copy after the drawing", [("1",)], lambda f: "text/html" in f)
+        before = self.items()
+        self.set_private(True)
+        self.session.keys("0")
+        time.sleep(0.5)
+        self.set_private(False)
+        self.session.stop(app)
+        self.stays_unsaved("a private drawing is not saved, even after its app closes", "image/svg+xml", before)
+
+        app = self.session.run(sys.executable, os.path.join(HERE, "copier.py"))
+        self.copy_until("the next copy after a private one", [("2",)], lambda f: list(f) == ["image/png"])
+        before = self.items()
+        self.session.keys("9")
+        time.sleep(0.5)
+        self.session.stop(app)
+        self.stays_unsaved("a password in an old text format is not saved either", "text/plain", before)
+
+    def over_the_limit(self):
+        def copy_too_much():
+            log = self.session.path("qlyro-recorder.log")
+            skipped = self.read(log).count("skipped")
+            self.session.keys("8")
+            wait_for("the skip", lambda: self.read(log).count("skipped") > skipped)
+
+        self.change_settings(max_copy_mb=5)
+        app = self.session.run(sys.executable, os.path.join(HERE, "copier.py"))
+        self.copy_until("a small copy under a lower limit", [("1",)], lambda f: "text/html" in f)
+        copy_too_much()
+        self.session.keys("2")
+        time.sleep(0.5)
+        self.report("a picture right after a copy over the limit", list(self.formats()) == ["image/png"])
+        before = self.items()
+        copy_too_much()
+        self.session.stop(app)
+        kept = "over the limit.\n" * (4 * 65536)
+        self.stays_unsaved("what GNOME keeps of a copy over the limit is not saved", kept, before)
+        self.change_settings(max_copy_mb=200)
+
+    def stays_unsaved(self, name, offered, before):
+        """The offered text or format must be on the clipboard, or the copy never happened."""
         time.sleep(0.8)
-        self.report(name, (self.clipboard()[1] or "").replace("\r\n", "\n") == text and self.items() == before)
+        names, text = self.clipboard()
+        there = offered in names or offered == (text or "").replace("\r\n", "\n")
+        self.report(name, there and self.items() == before)
 
     def set_private(self, on):
         self.change_settings(private=int(on))
@@ -260,6 +311,8 @@ def main():
         with Session(kind) as session:
             check = Check(session)
             check.exact_copies()
+            check.leftovers()
+            check.over_the_limit()
             check.real_apps()
             check.large_copy()
             check.kill_during_a_save()

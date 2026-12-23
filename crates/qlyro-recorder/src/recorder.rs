@@ -113,10 +113,11 @@ impl Recorder {
     }
 
     fn owner_changed(&mut self, event: xfixes::SelectionNotifyEvent) -> Result<()> {
-        let was_empty = std::mem::replace(&mut self.empty, event.owner == 0);
+        // `empty` stays as it is, because GNOME can still offer its copy after the recorder did.
         if event.owner == self.window {
             return Ok(());
         }
+        let was_empty = std::mem::replace(&mut self.empty, event.owner == 0);
         self.captures.iter_mut().for_each(Capture::supersede);
         self.finish_captures()?;
         if event.owner == 0 {

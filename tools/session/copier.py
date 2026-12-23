@@ -8,21 +8,24 @@ from gi.repository import Gdk, GLib, Gtk
 TEXT = "text/plain;charset=utf-8"
 
 
-def picture():
+def picture(colour):
     from gi.repository import GdkPixbuf
     pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 64, 64)
-    pixbuf.fill(0x3366CCFF)
+    pixbuf.fill(colour)
     return bytes(pixbuf.save_to_bufferv("png", [], [])[1])
 
 
 COPIES = {
     "1": [(TEXT, "GTK 4 नमस्ते 🎉".encode()), ("text/html", b"<b>GTK 4</b>")],
-    "2": [("image/png", picture())],
+    "2": [("image/png", picture(0x3366CCFF))],
     "3": [("text/uri-list", b"file:///etc/hostname\r\n"), (TEXT, b"/etc/hostname"),
           ("x-special/gnome-copied-files", b"copy\nfile:///etc/hostname")],
     "4": [(TEXT, b"hunter2"), ("x-kde-passwordManagerHint", b"secret")],
     "6": [(TEXT, b"0123456789abcde\n" * (100 * 65536))],
     "7": [(TEXT, b"a second copy..\n" * (100 * 65536))],
+    "8": [(TEXT, b"over the limit.\n" * (10 * 65536))],
+    "9": [("text/plain", b"old password"), ("x-kde-passwordManagerHint", b"secret")],
+    "0": [("image/png", picture(0xCC6633FF)), ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'/>")],
 }
 
 
