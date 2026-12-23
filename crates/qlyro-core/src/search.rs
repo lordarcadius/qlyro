@@ -148,14 +148,15 @@ impl Search {
             match matches(row.get_ref(1)?.as_bytes().unwrap_or_default()) {
                 Match::Whole => hits.add(self.item(row.get(0)?)?, false),
                 Match::Words if with_all_words.len() < hits.limit => {
-                    with_all_words.push(row.get(0)?);
+                    // Read now, because the item can be gone once the scan ends.
+                    with_all_words.push(self.item(row.get(0)?)?);
                 }
                 _ => {}
             }
         }
-        for copied in with_all_words {
+        for item in with_all_words {
             if !hits.full() {
-                hits.add(self.item(copied)?, false);
+                hits.add(item, false);
             }
         }
         Ok(())
@@ -510,5 +511,18 @@ mod tests {
             exact(&["a cat", "cats"])
         );
         assert_eq!(history.find(" cat "), exact(&["cats", "a cat"]));
+    }
+
+    #[test]
+    fn an_item_copied_again_during_a_scan_is_still_found() {
+        let history = std::cell::RefCell::new(History::new(&["Car Red"]));
+        let search = history.borrow().search();
+        let mut hits = Hits::new(50);
+        let copy_again = |_: &[u8]| {
+            history.borrow_mut().copy("Car Red");
+            Match::Words
+        };
+        search.scan(copy_again, &mut hits).unwrap();
+        assert_eq!(hits.list[0].item.text, "Car Red");
     }
 }

@@ -395,6 +395,7 @@ fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<(i64, bool)> {
         }
         return Ok((id, false));
     };
+    let keeps_formats = clip.cut_short || copied < before;
     let copied = copied.max(before);
     if copied != before {
         unindex_text(tx, before, &text)?;
@@ -402,13 +403,13 @@ fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<(i64, bool)> {
     }
     tx.prepare_cached("UPDATE items SET copied = ?2 WHERE id = ?1")?
         .execute([id, copied])?;
-    if !clip.cut_short {
+    if !keeps_formats {
         tx.prepare_cached("UPDATE items SET size = ?2 WHERE id = ?1")?
             .execute([id, size])?;
         tx.prepare_cached("DELETE FROM formats WHERE item = ?1")?
             .execute([id])?;
     }
-    Ok((id, clip.cut_short))
+    Ok((id, keeps_formats))
 }
 
 fn enforce_limits(tx: &Transaction, settings: &Settings) -> Result<()> {
@@ -515,6 +516,16 @@ mod tests {
         store.save(Clip::new(formats.clone()).unwrap(), 1).unwrap();
         assert_eq!(store.formats(1).unwrap(), Some(formats));
         assert_eq!(store.formats(2).unwrap(), None);
+    }
+
+    #[test]
+    fn a_late_older_copy_does_not_replace_newer_formats() {
+        let (_dir, mut store) = store();
+        let rich = [format(TEXT, "cell"), format("text/html", "<b>cell</b>")];
+        store.save(Clip::new(rich.to_vec()).unwrap(), 5).unwrap();
+        let plain = Clip::new(rich[..1].to_vec()).unwrap();
+        store.save(plain, 3).unwrap();
+        assert_eq!(store.formats(5).unwrap().unwrap(), rich);
     }
 
     #[test]
