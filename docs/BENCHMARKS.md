@@ -37,4 +37,4 @@ On both sessions, with another app in use before each open:
 - Slowest single save while adding 100,000 items: 91 ms in one run and 364 ms in another. The clipboard thread does not wait for it.
 - Two letters, case-sensitive and regex searches read every item, so their time grows with the history.
 - Recorder when idle: no measurable CPU in 5 seconds. 10 MB of memory on X11 and 58 MB on Wayland, after two 100 MB copies and then a small one.
-- Fast copies under heavy load: with 10 test programs running at once, 1 of 24 runs lost one of its 50 copies made 20 ms apart. The test app itself stood still for up to 31 ms, so its earlier copy was gone before it answered. Alone, and in both real sessions, all 50 are saved.
+- Fast copies under heavy load: with about 10 test programs running at once, 10 of 182 runs lost at least one of their 50 copies made 20 ms apart. The test app stood still for up to 31 ms and the recorder got events up to 8 ms late, so an earlier copy was sometimes gone before it was read. The version before this change lost copies under the same load too: 1 of 48 runs, against 2 of 48. Without that load, and in both real sessions, all 50 are saved.
