@@ -1,0 +1,456 @@
+use std::collections::HashSet;
+use std::fmt;
+use std::path::Path;
+
+use regex::bytes::RegexBuilder;
+use rusqlite::Connection;
+
+use crate::store::{Item, connect};
+use crate::words::{self, Words};
+
+/// The index holds groups of three characters, so it cannot find anything shorter.
+const MIN_INDEXED_CHARS: usize = 3;
+/// Reading through a memory map avoids copying every page during a scan.
+const MAPPED_BYTES: i64 = 1 << 30;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SearchOptions {
+    pub case_sensitive: bool,
+    pub regex: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub item: Item,
+    /// The item holds words near the search, not the search itself.
+    pub near: bool,
+}
+
+#[derive(Debug)]
+pub enum SearchError {
+    BadRegex(String),
+    Database(rusqlite::Error),
+}
+
+impl fmt::Display for SearchError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            SearchError::BadRegex(reason) => write!(f, "invalid regex: {reason}"),
+            SearchError::Database(error) => write!(f, "history database: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for SearchError {}
+
+impl From<rusqlite::Error> for SearchError {
+    fn from(error: rusqlite::Error) -> Self {
+        SearchError::Database(error)
+    }
+}
+
+impl From<regex::Error> for SearchError {
+    fn from(error: regex::Error) -> Self {
+        SearchError::BadRegex(error.to_string())
+    }
+}
+
+type Result<T> = std::result::Result<T, SearchError>;
+
+/// Searches a history that `Store::open` has created.
+pub struct Search {
+    db: Connection,
+    words: Words,
+}
+
+impl Search {
+    pub fn open(path: &Path) -> Result<Self> {
+        let db = connect(path)?;
+        db.execute_batch(&format!("PRAGMA mmap_size = {MAPPED_BYTES}"))?;
+        let mut search = Self {
+            db,
+            words: Words::default(),
+        };
+        search.load_new_words()?;
+        Ok(search)
+    }
+
+    /// Finds items in this order, newest first in each group:
+    /// - the whole search text
+    /// - all its words, in any order, unless regex search is on
+    /// - words near the mistyped ones, unless case or regex search is on
+    pub fn find(&mut self, query: &str, options: SearchOptions, limit: usize) -> Result<Vec<Hit>> {
+        let query = query.trim();
+        let parts: Vec<&str> = query.split_whitespace().collect();
+        let mut hits = Hits::new(limit);
+        if options.regex || query.chars().count() < MIN_INDEXED_CHARS {
+            let pattern = if options.regex {
+                query.into()
+            } else {
+                regex::escape(query)
+            };
+            let pattern = RegexBuilder::new(&pattern)
+                .case_insensitive(!options.case_sensitive)
+                .multi_line(true)
+                .build()?;
+            self.scan(
+                |text| {
+                    if pattern.is_match(text) {
+                        Match::Whole
+                    } else {
+                        Match::None
+                    }
+                },
+                &mut hits,
+            )?;
+        } else if options.case_sensitive {
+            self.scan(
+                |text| {
+                    let text = std::str::from_utf8(text).unwrap_or_default();
+                    if text.contains(query) {
+                        Match::Whole
+                    } else if parts.iter().all(|part| text.contains(part)) {
+                        Match::Words
+                    } else {
+                        Match::None
+                    }
+                },
+                &mut hits,
+            )?;
+        } else {
+            self.lookup(&quote(query), false, |_| true, &mut hits)?;
+            if parts.len() > 1 && !hits.full() {
+                self.find_all_words(&parts, &mut hits)?;
+            }
+            if !hits.full() {
+                self.load_new_words()?;
+                self.find_near_words(query, &mut hits)?;
+            }
+        }
+        Ok(hits.list)
+    }
+
+    /// Reads every item, newest first, until enough of them hold the whole search text.
+    fn scan(&self, matches: impl Fn(&[u8]) -> Match, hits: &mut Hits) -> Result<()> {
+        let mut query = self
+            .db
+            .prepare_cached("SELECT copied, text FROM items ORDER BY copied DESC")?;
+        let mut rows = query.query([])?;
+        let mut with_all_words = Vec::new();
+        while !hits.full() {
+            let Some(row) = rows.next()? else { break };
+            match matches(row.get_ref(1)?.as_bytes().unwrap_or_default()) {
+                Match::Whole => hits.add(self.item(row.get(0)?)?, false),
+                Match::Words if with_all_words.len() < hits.limit => {
+                    with_all_words.push(row.get(0)?);
+                }
+                _ => {}
+            }
+        }
+        for copied in with_all_words {
+            if !hits.full() {
+                hits.add(self.item(copied)?, false);
+            }
+        }
+        Ok(())
+    }
+
+    fn lookup(
+        &self,
+        expression: &str,
+        near: bool,
+        keep: impl Fn(&str) -> bool,
+        hits: &mut Hits,
+    ) -> Result<()> {
+        let mut query = self.db.prepare_cached(
+            "SELECT rowid, text FROM item_text WHERE item_text MATCH ?1 ORDER BY rowid DESC",
+        )?;
+        let mut rows = query.query([expression])?;
+        while !hits.full() {
+            let Some(row) = rows.next()? else { break };
+            if keep(row.get_ref(1)?.as_str().unwrap_or_default()) {
+                hits.add(self.item(row.get(0)?)?, near);
+            }
+        }
+        Ok(())
+    }
+
+    fn item(&self, copied: i64) -> Result<Item> {
+        let sql = format!("SELECT {} FROM items WHERE copied = ?1", Item::columns());
+        let mut query = self.db.prepare_cached(&sql)?;
+        Ok(query.query_row([copied], Item::from_row)?)
+    }
+
+    fn find_all_words(&self, parts: &[&str], hits: &mut Hits) -> Result<()> {
+        let (long, short): (Vec<&str>, Vec<&str>) = parts
+            .iter()
+            .partition(|part| part.chars().count() >= MIN_INDEXED_CHARS);
+        if long.is_empty() {
+            return Ok(());
+        }
+        let expression = long
+            .iter()
+            .map(|p| quote(p))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let short: Vec<String> = short.iter().map(|part| part.to_lowercase()).collect();
+        let has_short = |text: &str| {
+            short.is_empty() || {
+                let text = text.to_lowercase();
+                short.iter().all(|part| text.contains(part))
+            }
+        };
+        self.lookup(&expression, false, has_short, hits)
+    }
+
+    fn find_near_words(&self, query: &str, hits: &mut Hits) -> Result<()> {
+        let wanted: Vec<String> = words::split(query)
+            .filter(|word| word.chars().count() >= MIN_INDEXED_CHARS)
+            .collect();
+        let still_typing = query.ends_with(|c: char| c.is_alphanumeric());
+        let mut any_mistyped = false;
+        let groups: Vec<String> = wanted
+            .iter()
+            .enumerate()
+            .map(|(i, word)| {
+                let unfinished = still_typing && i + 1 == wanted.len();
+                let mut choices = self.words.near(word, unfinished);
+                choices.retain(|choice| !choice.contains(word));
+                any_mistyped |= !choices.is_empty();
+                choices.push(word);
+                let choices: Vec<_> = choices.iter().map(|choice| quote(choice)).collect();
+                format!("({})", choices.join(" OR "))
+            })
+            .collect();
+        if !any_mistyped {
+            return Ok(());
+        }
+        self.lookup(&groups.join(" AND "), true, |_| true, hits)
+    }
+
+    fn load_new_words(&mut self) -> Result<()> {
+        let mut query = self
+            .db
+            .prepare_cached("SELECT id, word FROM words WHERE id > ?1 ORDER BY id")?;
+        let mut rows = query.query([self.words.last_id])?;
+        while let Some(row) = rows.next()? {
+            self.words.add(row.get(0)?, row.get(1)?);
+        }
+        Ok(())
+    }
+}
+
+/// How an item fits the search during a scan.
+enum Match {
+    Whole,
+    Words,
+    None,
+}
+
+struct Hits {
+    limit: usize,
+    seen: HashSet<i64>,
+    list: Vec<Hit>,
+}
+
+impl Hits {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            seen: HashSet::new(),
+            list: Vec::new(),
+        }
+    }
+
+    fn full(&self) -> bool {
+        self.list.len() >= self.limit
+    }
+
+    fn add(&mut self, item: Item, near: bool) {
+        if self.seen.insert(item.id) {
+            self.list.push(Hit { item, near });
+        }
+    }
+}
+
+fn quote(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\"\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Clip, Format, Store, TEXT};
+
+    struct History {
+        dir: tempfile::TempDir,
+        store: Store,
+        copied: i64,
+    }
+
+    impl History {
+        fn new(texts: &[&str]) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::open(&dir.path().join("history.db")).unwrap();
+            let mut history = Self {
+                dir,
+                store,
+                copied: 0,
+            };
+            texts.iter().for_each(|text| history.copy(text));
+            history
+        }
+
+        fn copy(&mut self, text: &str) {
+            self.copied += 1;
+            let format = Format {
+                name: TEXT.into(),
+                data: text.into(),
+            };
+            let clip = Clip::new(vec![format]).unwrap();
+            self.store.save(clip, self.copied).unwrap();
+        }
+
+        fn search(&self) -> Search {
+            Search::open(&self.dir.path().join("history.db")).unwrap()
+        }
+
+        fn find(&self, query: &str) -> Vec<(String, bool)> {
+            self.find_with(query, SearchOptions::default())
+        }
+
+        fn find_with(&self, query: &str, options: SearchOptions) -> Vec<(String, bool)> {
+            let hits = self.search().find(query, options, 50).unwrap();
+            hits.into_iter().map(|h| (h.item.text, h.near)).collect()
+        }
+    }
+
+    fn exact(texts: &[&str]) -> Vec<(String, bool)> {
+        texts.iter().map(|t| (t.to_string(), false)).collect()
+    }
+
+    fn near(texts: &[&str]) -> Vec<(String, bool)> {
+        texts.iter().map(|t| (t.to_string(), true)).collect()
+    }
+
+    #[test]
+    fn finds_text_anywhere_newest_first() {
+        let history = History::new(&["My Clipboard", "other", "clipboards.txt"]);
+        assert_eq!(
+            history.find("CLIPBOARD"),
+            exact(&["clipboards.txt", "My Clipboard"])
+        );
+        assert_eq!(history.find("pboa").len(), 2);
+        assert!(history.find("zzzzzz").is_empty());
+    }
+
+    #[test]
+    fn short_and_empty_searches_work() {
+        let history = History::new(&["ab", "xaBx", "zz"]);
+        assert_eq!(history.find("ab"), exact(&["xaBx", "ab"]));
+        assert_eq!(history.find(""), exact(&["zz", "xaBx", "ab"]));
+    }
+
+    #[test]
+    fn finds_symbols_as_plain_text() {
+        let history = History::new(&["say \"hi\" (now)*", "a.b", "axb", "50% OR 60%"]);
+        assert_eq!(history.find("\"hi\" ("), exact(&["say \"hi\" (now)*"]));
+        assert_eq!(history.find("a."), exact(&["a.b"]));
+        assert_eq!(history.find("% OR 6"), exact(&["50% OR 60%"]));
+    }
+
+    #[test]
+    fn finds_all_words_in_any_order_after_the_whole_text() {
+        let history = History::new(&["red big car", "car of big size", "a big car"]);
+        let found = history.find("big car");
+        assert_eq!(
+            found,
+            exact(&["a big car", "red big car", "car of big size"])
+        );
+        assert_eq!(history.find("size of"), exact(&["car of big size"]));
+    }
+
+    #[test]
+    fn finds_near_words_for_each_kind_of_mistake() {
+        let history = History::new(&["clipboard manager", "unrelated note"]);
+        for query in [
+            "clipbaord",
+            "clipbord",
+            "clippboard",
+            "clipboerd",
+            "manger",
+            "clipbaord manger",
+            "manager clipbaord",
+            "clipbao",
+        ] {
+            assert_eq!(history.find(query), near(&["clipboard manager"]), "{query}");
+        }
+    }
+
+    #[test]
+    fn exact_results_come_before_near_ones() {
+        let history = History::new(&["receive", "recieve", "deceive"]);
+        let mut found = history.find("receive");
+        assert_eq!(found.remove(0), ("receive".into(), false));
+        assert!(found.iter().all(|(_, near)| *near));
+    }
+
+    #[test]
+    fn finds_hindi_text() {
+        let history = History::new(&["मेरा भारत महान", "नमस्ते दुनिया"]);
+        assert_eq!(history.find("भारत"), exact(&["मेरा भारत महान"]));
+        assert_eq!(history.find("नमसते"), near(&["नमस्ते दुनिया"]));
+    }
+
+    #[test]
+    fn case_sensitive_search_is_exact_only() {
+        let history = History::new(&["Token", "token", "tokem", "TO"]);
+        let options = SearchOptions {
+            case_sensitive: true,
+            ..Default::default()
+        };
+        assert_eq!(history.find_with("Token", options), exact(&["Token"]));
+        assert_eq!(history.find_with("TO", options), exact(&["TO"]));
+
+        let history = History::new(&["Red Car", "Car Red", "car Red", "the Red Car"]);
+        assert_eq!(
+            history.find_with("Red Car", options),
+            exact(&["the Red Car", "Red Car", "Car Red"])
+        );
+    }
+
+    #[test]
+    fn regex_search_reports_a_bad_pattern() {
+        let history = History::new(&["order 123", "order abc", "line\norder 9"]);
+        let options = SearchOptions {
+            regex: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            history.find_with(r"^ORDER \d+$", options),
+            exact(&["line\norder 9", "order 123"])
+        );
+        let error = history.search().find("(", options, 50).unwrap_err();
+        assert!(matches!(error, SearchError::BadRegex(_)));
+    }
+
+    #[test]
+    fn an_open_search_sees_new_and_removed_items() {
+        let mut history = History::new(&["first"]);
+        let mut search = history.search();
+        history.copy("keyboard");
+        let mut find = |query: &str| search.find(query, SearchOptions::default(), 50).unwrap();
+        assert_eq!(find("keybaord").len(), 1);
+        history.store.clear().unwrap();
+        assert!(find("keybaord").is_empty());
+        history.copy("notebook");
+        assert_eq!(find("notebok").len(), 1);
+    }
+
+    #[test]
+    fn stops_at_the_limit() {
+        let history = History::new(&["item 1", "item 2", "item 3"]);
+        let hits = history.search().find("item", SearchOptions::default(), 2);
+        assert_eq!(hits.unwrap().len(), 2);
+    }
+}

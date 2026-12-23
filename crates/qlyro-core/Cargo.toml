@@ -1,0 +1,20 @@
+[package]
+name = "qlyro-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+blake3 = "1.8.9"
+regex = "1.13.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "history"
+harness = false
+
+[dev-dependencies]
+tempfile = "3.27.0"
