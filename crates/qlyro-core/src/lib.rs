@@ -7,4 +7,4 @@ mod words;
 
 pub use clip::{Clip, Format, Kind, TEXT, URI_LIST};
 pub use search::{Hit, Search, SearchError, SearchOptions};
-pub use store::{Item, Settings, Store};
+pub use store::{Item, Settings, Store, now_micros};

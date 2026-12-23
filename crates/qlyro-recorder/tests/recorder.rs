@@ -3,7 +3,7 @@ mod support;
 use std::time::Duration;
 
 use qlyro_core::{Format, Kind, TEXT, URI_LIST};
-use support::{Copy, Session, paste, settle, wait_until};
+use support::{Copy, Session, paste, paste_after_a_stall, settle, wait_until};
 
 const PASSWORD_MARK: &str = "x-kde-passwordManagerHint";
 
@@ -135,11 +135,19 @@ fn a_cut_short_copy_keeps_the_formats_saved_before() {
 #[test]
 fn skips_a_copy_over_the_size_limit() {
     let session = Session::recording();
-    session.change_settings(|s| s.max_copy_mb = 1);
-    let app = session.app();
-    app.copy_text(&"x".repeat(1_500_000));
-    settle();
-    let extra = vec![b'x'; 1_500_000];
+    session.change_settings(|s| s.max_copy_mb = 5);
+    let (app, gnome) = (session.app(), session.app());
+    // The recorder reads settings after each copy, so only the second one is stopped halfway.
+    for _ in 0..2 {
+        let large_app = session.app();
+        large_app.copy_text(&"x".repeat(6_000_000));
+        settle();
+        large_app.close();
+        gnome.copy(leftover(&"x".repeat(4 * 1024 * 1024)));
+        settle();
+        assert!(session.items().is_empty());
+    }
+    let extra = vec![b'x'; 6_000_000];
     app.copy(Copy::of(&[
         ("UTF8_STRING", b"small"),
         ("text/html", &extra),
@@ -255,6 +263,36 @@ fn puts_the_full_copy_back_after_its_app_closes() {
 }
 
 #[test]
+fn recognises_a_large_text_that_gnome_cut_short() {
+    let session = Session::recording();
+    let (app, private_app, gnome) = (session.app(), session.app(), session.app());
+    let kept = |text: &str| {
+        let kept = &text.as_bytes()[..4 * 1024 * 1024];
+        assert!(std::str::from_utf8(kept).is_err());
+        Copy::of(&[(TEXT, kept), ("UTF8_STRING", kept)])
+    };
+    let text = "नमस्ते दुनिया\n".repeat(150_000);
+    app.copy_text(&text);
+    session.wait_for_items(1);
+    app.close();
+    gnome.copy(kept(&text));
+    wait_until("the whole text", || {
+        paste(&session.display, TEXT).is_some_and(|pasted| pasted == text.as_bytes())
+    });
+    assert_eq!(session.items().len(), 1);
+
+    session.change_settings(|s| s.private = true);
+    let private = "गुप्त बातें\n".repeat(200_000);
+    private_app.copy_text(&private);
+    settle();
+    session.change_settings(|s| s.private = false);
+    private_app.close();
+    gnome.copy(kept(&private.replace('\n', "\r\n")));
+    settle();
+    assert_eq!(session.items().len(), 1);
+}
+
+#[test]
 fn puts_the_copy_back_when_nothing_else_offers_it() {
     let session = Session::recording();
     let app = session.app();
@@ -264,6 +302,36 @@ fn puts_the_copy_back_when_nothing_else_offers_it() {
     wait_until("the copy", || {
         paste(&session.display, "UTF8_STRING").as_deref() == Some(b"kept")
     });
+}
+
+#[test]
+fn a_cleared_copy_returns_only_when_it_is_copied_again() {
+    let session = Session::recording();
+    let (app, gnome) = (session.app(), session.app());
+    app.copy(leftover("same"));
+    session.wait_for_items(1);
+    session.store().clear().unwrap();
+    app.copy(leftover("same"));
+    session.wait_for_items(1);
+
+    session.store().clear().unwrap();
+    app.close();
+    gnome.copy(leftover("same"));
+    settle();
+    assert!(session.items().is_empty());
+}
+
+#[test]
+fn a_paste_after_a_stalled_one_is_complete() {
+    let session = Session::recording();
+    let app = session.app();
+    let text: String = (0..200_000).map(|i| format!("{i} ")).collect();
+    app.copy_text(&text);
+    session.wait_for_items(1);
+    app.close();
+    wait_until("the copy", || paste(&session.display, TEXT).is_some());
+    let pasted = paste_after_a_stall(&session.display, TEXT).unwrap();
+    assert!(pasted == text.as_bytes());
 }
 
 #[test]

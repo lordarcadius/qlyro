@@ -63,6 +63,9 @@ impl Transfers {
             0 => request.target,
             property => property,
         };
+        // The app gave up on an earlier transfer to this place, whose parts would mix into this one.
+        self.0
+            .retain(|t| t.requestor != request.requestor || t.property != property);
         let accepted = offer.is_some_and(|offer| self.send(x, offer, &request, property).is_ok());
         let reply = SelectionNotifyEvent {
             response_type: SELECTION_NOTIFY_EVENT,

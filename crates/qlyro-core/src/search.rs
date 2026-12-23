@@ -79,8 +79,14 @@ impl Search {
     /// - the whole search text
     /// - all its words, in any order, unless regex search is on
     /// - words near the mistyped ones, unless case or regex search is on
+    ///
+    /// Spaces around the search text count only in case-sensitive and regex search.
     pub fn find(&mut self, query: &str, options: SearchOptions, limit: usize) -> Result<Vec<Hit>> {
-        let query = query.trim();
+        let query = if options.regex || options.case_sensitive {
+            query
+        } else {
+            query.trim()
+        };
         let parts: Vec<&str> = query.split_whitespace().collect();
         let mut hits = Hits::new(limit);
         if options.regex || query.chars().count() < MIN_INDEXED_CHARS {
@@ -484,5 +490,25 @@ mod tests {
         history.store.save_settings(&settings).unwrap();
         history.copy("receipts");
         assert_eq!(find("reciept"), ["receipts"]);
+    }
+
+    #[test]
+    fn spaces_count_in_regex_and_case_sensitive_search() {
+        let history = History::new(&["a cat", "cats"]);
+        let regex = SearchOptions {
+            regex: true,
+            ..SearchOptions::default()
+        };
+        assert_eq!(history.find_with(" cat", regex), exact(&["a cat"]));
+        assert_eq!(history.find_with(r"a\ ", regex), exact(&["a cat"]));
+        let case_sensitive = SearchOptions {
+            case_sensitive: true,
+            ..SearchOptions::default()
+        };
+        assert_eq!(
+            history.find_with(" cat", case_sensitive),
+            exact(&["a cat", "cats"])
+        );
+        assert_eq!(history.find(" cat "), exact(&["cats", "a cat"]));
     }
 }

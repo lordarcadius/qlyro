@@ -61,6 +61,7 @@ impl Session {
         let mut command = Command::new(env!("CARGO_BIN_EXE_qlyro-recorder"));
         command
             .env("DISPLAY", &self.display)
+            .env("XDG_SESSION_TYPE", "x11")
             .env("XDG_DATA_HOME", self.folder.path())
             .env_remove("XAUTHORITY")
             .stdout(Stdio::piped());
@@ -379,14 +380,26 @@ fn serve(conn: &RustConnection, window: Window, copies: &Receiver<Copy>, owned: 
 
 /// Pastes one format like an ordinary app. Returns `None` when it is refused.
 pub fn paste(display: &str, target: &str) -> Option<Vec<u8>> {
+    receive(display, target, false)
+}
+
+/// Leaves a large paste after its first part, and pastes again in the same place.
+pub fn paste_after_a_stall(display: &str, target: &str) -> Option<Vec<u8>> {
+    receive(display, target, true)
+}
+
+fn receive(display: &str, target: &str, mut stall: bool) -> Option<Vec<u8>> {
     let (conn, screen) = x11rb::connect(Some(display)).unwrap();
     let window = window(&conn, screen);
     let property = atom(&conn, "TEST_PASTE");
     let incr = atom(&conn, "INCR");
     let (clipboard, target) = (atom(&conn, "CLIPBOARD"), atom(&conn, target));
-    conn.convert_selection(window, clipboard, target, property, CURRENT_TIME)
-        .unwrap();
-    conn.flush().unwrap();
+    let request = || {
+        conn.convert_selection(window, clipboard, target, property, CURRENT_TIME)
+            .unwrap();
+        conn.flush().unwrap();
+    };
+    request();
     let mut parts: Option<Vec<u8>> = None;
     let read = || {
         let all = u32::MAX / 4;
@@ -404,7 +417,10 @@ pub fn paste(display: &str, target: &str) -> Option<Vec<u8>> {
                 parts = Some(Vec::new());
             }
             Event::PropertyNotify(e) if e.state == Property::NEW_VALUE => {
-                if let Some(parts) = &mut parts {
+                if stall && parts.is_some() {
+                    (stall, parts) = (false, None);
+                    request();
+                } else if let Some(parts) = &mut parts {
                     let part = read().value;
                     if part.is_empty() {
                         return Some(std::mem::take(parts));

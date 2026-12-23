@@ -2,6 +2,7 @@ use std::io::Read;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use qlyro_core::now_micros;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
@@ -10,7 +11,6 @@ use x11rb::protocol::xproto::{ConnectionExt as _, Property, Timestamp, Window};
 
 use crate::capture::Capture;
 use crate::history::Copied;
-use crate::now_micros;
 use crate::offer::{Offer, Transfers};
 use crate::saver::{Job, Saver};
 use crate::x::X;
@@ -25,6 +25,9 @@ pub struct Recorder {
     saver: Saver,
     captures: Vec<Capture>,
     newest: i64,
+    /// On X11 the clipboard is always empty before GNOME offers what it kept. Wayland hides that.
+    shows_leftovers: bool,
+    empty: bool,
     /// Set when the clipboard became empty: when to act, and the X server time to act with.
     emptied: Option<(Instant, Timestamp)>,
     offer: Option<Offer>,
@@ -43,6 +46,8 @@ impl Recorder {
             saver,
             captures: Vec::new(),
             newest,
+            shows_leftovers: std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "x11"),
+            empty: false,
             emptied: None,
             offer: None,
             transfers: Transfers::default(),
@@ -51,7 +56,7 @@ impl Recorder {
 
     pub fn run(mut self) -> Result<()> {
         if self.clipboard_owner()? != 0 {
-            self.start_capture(x11rb::CURRENT_TIME, true)?;
+            self.start_capture(x11rb::CURRENT_TIME, true, false)?;
         }
         println!("recording");
         loop {
@@ -108,6 +113,7 @@ impl Recorder {
     }
 
     fn owner_changed(&mut self, event: xfixes::SelectionNotifyEvent) -> Result<()> {
+        let was_empty = std::mem::replace(&mut self.empty, event.owner == 0);
         if event.owner == self.window {
             return Ok(());
         }
@@ -118,13 +124,14 @@ impl Recorder {
             return Ok(());
         }
         self.emptied = None;
-        self.start_capture(event.selection_timestamp, false)
+        let from_app = self.shows_leftovers && !was_empty;
+        self.start_capture(event.selection_timestamp, false, from_app)
     }
 
-    fn start_capture(&mut self, time: Timestamp, at_start: bool) -> Result<()> {
+    fn start_capture(&mut self, time: Timestamp, at_start: bool, from_app: bool) -> Result<()> {
         self.newest = now_micros().max(self.newest + 1);
         let max_bytes = self.saver.max_copy_bytes();
-        let capture = Capture::start(&self.x, self.newest, time, at_start, max_bytes)?;
+        let capture = Capture::start(&self.x, self.newest, time, at_start, from_app, max_bytes)?;
         self.captures.push(capture);
         self.saver.send(Job::Started(self.newest))
     }
@@ -170,9 +177,11 @@ impl Recorder {
                 copied: capture.copied,
                 time: capture.time,
                 at_start: capture.at_start,
+                from_app: capture.from_app,
                 password: offered.password,
                 bare: offered.bare,
                 cut_short: capture.cut_short,
+                too_large: capture.too_large,
                 formats: capture.formats,
             }))?;
         }

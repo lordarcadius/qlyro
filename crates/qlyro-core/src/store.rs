@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{
     Connection, OptionalExtension, Result, Row, Transaction, TransactionBehavior, params,
@@ -186,6 +186,13 @@ impl Store {
         Ok((!formats.is_empty()).then_some(formats))
     }
 
+    /// Whether private mode is on, or was on at `moment`.
+    pub fn is_private(&self, moment: i64) -> Result<bool> {
+        let since = self.value("private_since")?.unwrap_or(i64::MAX);
+        let until = self.value("private_until")?.unwrap_or(0);
+        Ok(self.settings()?.private || (since..=until).contains(&moment))
+    }
+
     /// Whether the latest copy was one that must not be saved. Nothing about it is stored.
     pub fn last_was_secret(&self) -> Result<bool> {
         Ok(self.value("last_was_secret")?.unwrap_or(false))
@@ -278,6 +285,15 @@ impl Store {
             ("private", settings.private.into()),
         ];
         let tx = self.db.transaction()?;
+        let was_private = value::<bool>(&tx, "private")?.unwrap_or(false);
+        if settings.private != was_private {
+            let change = if settings.private {
+                "private_since"
+            } else {
+                "private_until"
+            };
+            set_value(&tx, change, now_micros())?;
+        }
         for (name, value) in values {
             set_value(&tx, name, value)?;
         }
@@ -285,11 +301,7 @@ impl Store {
     }
 
     fn value<T: rusqlite::types::FromSql>(&self, name: &str) -> Result<Option<T>> {
-        self.db
-            .query_row("SELECT value FROM settings WHERE name = ?1", [name], |r| {
-                r.get(0)
-            })
-            .optional()
+        value(&self.db, name)
     }
 
     fn set_value(&self, name: &str, value: impl rusqlite::ToSql) -> Result<()> {
@@ -324,8 +336,20 @@ pub(crate) fn connect(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
+pub fn now_micros() -> i64 {
+    let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+    since_1970.map_or(0, |time| time.as_micros() as i64)
+}
+
 fn megabytes(count: u32) -> u64 {
     u64::from(count) * 1_000_000
+}
+
+fn value<T: rusqlite::types::FromSql>(db: &Connection, name: &str) -> Result<Option<T>> {
+    db.query_row("SELECT value FROM settings WHERE name = ?1", [name], |r| {
+        r.get(0)
+    })
+    .optional()
 }
 
 fn set_value(db: &Connection, name: &str, value: impl rusqlite::ToSql) -> Result<()> {

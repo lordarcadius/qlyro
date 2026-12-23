@@ -4,6 +4,9 @@ use x11rb::protocol::xproto::Atom;
 /// The mark password managers put on a copy that must not be recorded.
 const PASSWORD_MARK: &str = "x-kde-passwordManagerHint";
 
+/// GNOME keeps only this much of a closed app's text, and can cut it inside a character.
+pub const KEPT_TEXT_BYTES: usize = 4 * 1024 * 1024;
+
 /// Names for the same plain text, best first. GTK 3 apps change line endings in `text/plain`.
 const TEXT_NAMES: [&str; 4] = ["utf8_string", TEXT, "text/plain", "string"];
 
@@ -95,8 +98,15 @@ fn is_protocol_target(name: &str) -> bool {
 
 /// Older apps send text without saying which encoding it uses.
 pub fn to_utf8(data: Vec<u8>) -> Vec<u8> {
+    let may_be_cut = data.len() == KEPT_TEXT_BYTES;
     match String::from_utf8(data) {
         Ok(text) => text.into_bytes(),
+        Err(error) if may_be_cut && error.utf8_error().error_len().is_none() => {
+            let end = error.utf8_error().valid_up_to();
+            let mut text = error.into_bytes();
+            text.truncate(end);
+            text
+        }
         Err(error) => {
             let latin1 = error.into_bytes();
             latin1

@@ -11,7 +11,6 @@ mod x;
 use std::fs::{self, DirBuilder, File};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use qlyro_core::Store;
@@ -41,9 +40,4 @@ fn data_folder() -> Result<PathBuf> {
         .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")))
         .context("no home folder")?;
     Ok(base.join("qlyro"))
-}
-
-fn now_micros() -> i64 {
-    let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
-    since_1970.map_or(0, |time| time.as_micros() as i64)
 }

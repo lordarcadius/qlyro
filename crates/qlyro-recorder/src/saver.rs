@@ -6,11 +6,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use anyhow::Result;
-use qlyro_core::Store;
+use qlyro_core::{Store, now_micros};
 use x11rb::protocol::xproto::Timestamp;
 
 use crate::history::{Copied, History, PutBack};
-use crate::now_micros;
 
 /// How long a changed setting can go unnoticed.
 const MAX_WAIT: Duration = Duration::from_secs(60);

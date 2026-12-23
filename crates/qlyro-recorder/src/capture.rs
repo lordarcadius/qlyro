@@ -17,11 +17,14 @@ pub struct Capture {
     pub copied: i64,
     pub time: Timestamp,
     pub at_start: bool,
+    pub from_app: bool,
     pub window: Window,
     pub offered: Option<Offered>,
     pub formats: Vec<Format>,
     /// Some of the formats it offered were not read.
     pub cut_short: bool,
+    /// Its main content is over the size limit.
+    pub too_large: bool,
     pub deadline: Instant,
     max_bytes: usize,
     current: Option<Wanted>,
@@ -38,6 +41,7 @@ impl Capture {
         copied: i64,
         time: Timestamp,
         at_start: bool,
+        from_app: bool,
         max_bytes: usize,
     ) -> Result<Self> {
         let window = x.window()?;
@@ -46,10 +50,12 @@ impl Capture {
             copied,
             time,
             at_start,
+            from_app,
             window,
             offered: None,
             formats: Vec::new(),
             cut_short: false,
+            too_large: false,
             deadline: Instant::now() + PATIENCE,
             max_bytes,
             current: None,
@@ -200,6 +206,7 @@ impl Capture {
         if self.formats.is_empty() {
             eprintln!("skipped a copy larger than {} bytes", self.max_bytes);
             self.waiting.clear();
+            self.too_large = true;
         }
         self.leave_transfer(x)?;
         self.ask_next(x)
