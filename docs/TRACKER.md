@@ -27,6 +27,13 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 "Real apps" means `tools/session/check_recorder.py`, run on both sessions with gedit, Chrome, LibreOffice Calc and a GTK 4 app. The recorder is the same program on both. Storage and search do not depend on the session.
 
+### Small issues left from the last Kronos check
+None of them blocked stage 1. Found by reading the code, not reproduced yet.
+
+- `capture.rs`: when an extra format is over the size limit, copying the same content again can replace the item's full formats with fewer.
+- `clip.rs`: with trim on (off by default), a copy whose text is only spaces is dropped even if it also holds a picture.
+- `search.rs`: a common word together with a short word that matches nothing may take longer than 16 ms. The benchmark does not cover it.
+
 ## Stage 2 features
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
