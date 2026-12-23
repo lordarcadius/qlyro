@@ -5,7 +5,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 ## Stages
 
 - Stage 0, proof: done on X11 and Wayland, in hidden sessions. Real Wayland login check: before release.
-- Stage 1: to do.
+- Stage 1: testing. Built, and its tests pass on X11 and Wayland. The Kronos check is next.
 - Stage 2: to do.
 - Stage 3: to do.
 - Stage 4: to do.
@@ -15,15 +15,17 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 1 | Text, rich text, images and files in original formats | to do | | | |
-| 2 | Every copy saved, including fast ones | to do | | | |
-| 3 | Duplicates move to the top | to do | | | |
-| 4 | Limits by count and size, auto-clear on a timer or at restart | to do | | | |
-| 5 | Skip passwords marked by password managers | to do | | | |
-| 6 | Private mode | to do | | | |
-| 8 | Option to trim spaces | to do | | | |
-| 9 | Instant search that finds near words | to do | | | |
-| 10 | Case-sensitive and regex search | to do | | | |
+| 1 | Text, rich text, images and files in original formats | testing | pass | pass | `saves_every_format_unchanged`, real apps |
+| 2 | Every copy saved, including fast ones | testing | pass | pass | `saves_50_copies_made_20_ms_apart`, `saves_a_small_copy_made_during_a_100_mb_copy`, real apps |
+| 3 | Duplicates move to the top | testing | pass | pass | `a_repeated_copy_moves_to_the_top_with_its_newest_formats`, real apps |
+| 4 | Limits by count and size, auto-clear on a timer or at restart | testing | pass | pass | limit and clear tests in `store.rs`, `skips_a_copy_over_the_size_limit` |
+| 5 | Skip passwords marked by password managers | testing | pass | pass | both `never_saves_a_password` tests, real apps |
+| 6 | Private mode | testing | pass | pass | `saves_nothing_in_private_mode`, real apps |
+| 8 | Option to trim spaces | testing | pass | pass | `trims_only_when_asked` |
+| 9 | Instant search that finds near words | testing | pass | pass | search tests in `search.rs`, benchmark |
+| 10 | Case-sensitive and regex search | testing | pass | pass | `case_sensitive_search_is_exact_only`, `regex_search_reports_a_bad_pattern` |
+
+"Real apps" means `tools/session/check_recorder.py`, run on both sessions with gedit, Chrome, LibreOffice Calc and a GTK 4 app. The recorder is the same program on both. Storage and search do not depend on the session.
 
 ## Stage 2 features
 

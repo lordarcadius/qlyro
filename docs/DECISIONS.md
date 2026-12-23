@@ -2,6 +2,21 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-23: Stage 1, recording and search
+- **The clipboard thread never touches the disk.** Reading settings there stalled it for up to 70 ms while the disk was busy, and copies made 20 ms apart were lost. A second thread does all disk work.
+- **Ask for `UTF8_STRING` before `text/plain`.** GTK 3 apps such as gedit change line endings to Windows style in `text/plain`.
+- **Recognise GNOME's leftovers by content.** When an app closes, GNOME offers its text again without the password mark. Wayland gives no other sign. The recorder keeps a fingerprint of the last copy in memory. On disk it keeps only a yes or no: whether the last copy was one it must not save.
+- **Do not trust an answer that comes late.** When a new copy arrives before the last one was read, the answer can hold the new copy's content. If the new copy is a password, or never says what it is, the older one is dropped.
+- **Known limit of that:** on Wayland, plain text copied from a GTK 4 app right after a rich copy of the same text looks like a leftover. The rich copy is put back.
+- **The same content is one item.** Copying it again moves it to the top and keeps the newest formats. Files and the same path as text are different items.
+- **Keep one format of a picture.** PNG when it is offered. GIF and SVG are kept too, because PNG cannot replace them.
+- **Leave out names that are not standard types,** such as `GTK_TEXT_BUFFER_CONTENTS`. They hold data that only works inside the app that made it.
+- **"Clear after restart" means a computer restart.** It compares the system's boot id, so a recorder crash never clears the history.
+- **The first 256 KB of an item is searchable.** Near-word search uses the first 32 KB. The whole item is always saved.
+- **Near words allow 1 mistake in 4 to 7 letters, and 2 in longer words.** They come after exact results. A word that is in the history as typed is not corrected.
+- **Default limits:** 10,000 items, 2 GB in total, 200 MB for one copy. Timed clear, clear after restart, trim and private mode are off.
+- **If the recorder is killed while several copies wait to be saved,** only the newest can be picked up again. Everything already saved stays intact.
+
 ## 2026-12-23: X11 and Wayland, both from one app
 Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only choice. Tested on Ubuntu 22.04, GNOME 42.9 and GTK 4.6.9 in hidden X11 and Wayland sessions. A real Wayland login is still to do.
 

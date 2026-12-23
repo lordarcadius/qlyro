@@ -15,3 +15,25 @@ On both sessions, with another app in use before each open:
 - First frame after that: 16 to 17 ms typical. At most 21 ms on X11 and 36 ms on Wayland.
 - X11, 100 MB from a GTK3 app to the test recorder: 200 ms.
 - X11, 100 MB from the test recorder to a GTK4 app: 707 ms.
+
+## Stage 1 (recorder and search)
+100,000 items, 118 MB file, 41 runs of each search, from `cargo bench -p qlyro-core --bench history`. Target: 16 ms, one frame of a 60 Hz screen.
+
+| Search | Typical | Slowest |
+|---|---|---|
+| Exact, rare word | 0.8 ms | 1.6 ms |
+| Exact, common word, first 50 | 0.1 ms | 0.2 ms |
+| Exact, middle of a word | 0.5 ms | 0.7 ms |
+| Exact, no result | 4.9 ms | 5.1 ms |
+| Two letters, no result | 10.4 ms | 14.5 ms |
+| All words, any order | 1.9 ms | 2.4 ms |
+| One mistyped word | 0.8 ms | 0.9 ms |
+| Two mistyped words | 2.3 ms | 2.6 ms |
+| Case-sensitive, no result | 12.1 ms | 12.5 ms |
+| Regex, rare | 12.4 ms | 13.3 ms |
+
+- Open the search: 21 ms, once.
+- Save one copy when the history is full: 0.9 ms typical.
+- Slowest single save while adding 100,000 items: 508 ms, with the disk busy. The clipboard thread does not wait for it.
+- Two letters, case-sensitive and regex searches read every item, so their time grows with the history.
+- Recorder when idle: no measurable CPU in 5 seconds. 9 MB of memory on X11 and 25 MB on Wayland, after recording 100 MB of text.
