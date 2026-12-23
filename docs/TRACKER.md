@@ -5,7 +5,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 ## Stages
 
 - Stage 0, proof: done on X11 and Wayland, in hidden sessions. Real Wayland login check: before release.
-- Stage 1: testing. Built, and its tests pass on X11 and Wayland. The Kronos check is next.
+- Stage 1: done on X11 and Wayland, in hidden sessions. The Kronos check passed.
 - Stage 2: to do.
 - Stage 3: to do.
 - Stage 4: to do.
@@ -15,15 +15,15 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 1 | Text, rich text, images and files in original formats | testing | pass | pass | `saves_every_format_unchanged`, real apps |
-| 2 | Every copy saved, including fast ones | testing | pass | pass | `saves_50_copies_made_20_ms_apart`, `saves_a_small_copy_made_during_a_100_mb_copy`, real apps |
-| 3 | Duplicates move to the top | testing | pass | pass | `a_repeated_copy_moves_to_the_top_with_its_newest_formats`, real apps |
-| 4 | Limits by count and size, auto-clear on a timer or at restart | testing | pass | pass | limit and clear tests in `store.rs`, `skips_a_copy_over_the_size_limit`, `saves_the_next_copy_after_one_over_the_size_limit`, `a_cleared_copy_returns_only_when_it_is_copied_again`, timed clear with gedit |
-| 5 | Skip passwords marked by password managers | testing | pass | pass | the three `never_saves_a_password` tests, `a_slow_older_copy_changes_nothing_about_a_newer_secret`, real apps |
-| 6 | Private mode | testing | pass | pass | `saves_nothing_in_private_mode`, `private_mode_counts_from_the_moment_of_the_copy`, `a_leftover_picture_can_be_any_format_of_the_copy`, real apps |
-| 8 | Option to trim spaces | testing | pass | pass | `trims_only_when_asked` |
-| 9 | Instant search that finds near words | testing | pass | pass | search tests in `search.rs`, benchmark |
-| 10 | Case-sensitive and regex search | testing | pass | pass | `case_sensitive_search_is_exact_only`, `regex_search_reports_a_bad_pattern` |
+| 1 | Text, rich text, images and files in original formats | done | pass | pass | `saves_every_format_unchanged`, real apps |
+| 2 | Every copy saved, including fast ones | done | pass | pass | `saves_50_copies_made_20_ms_apart`, `saves_a_small_copy_made_during_a_100_mb_copy`, real apps |
+| 3 | Duplicates move to the top | done | pass | pass | `a_repeated_copy_moves_to_the_top_with_its_newest_formats`, real apps |
+| 4 | Limits by count and size, auto-clear on a timer or at restart | done | pass | pass | limit and clear tests in `store.rs`, `skips_a_copy_over_the_size_limit`, `saves_the_next_copy_after_one_over_the_size_limit`, `a_cleared_copy_returns_only_when_it_is_copied_again`, timed clear with gedit |
+| 5 | Skip passwords marked by password managers | done | pass | pass | the three `never_saves_a_password` tests, `a_slow_older_copy_changes_nothing_about_a_newer_secret`, real apps |
+| 6 | Private mode | done | pass | pass | `saves_nothing_in_private_mode`, `private_mode_counts_from_the_moment_of_the_copy`, `a_leftover_picture_can_be_any_format_of_the_copy`, real apps |
+| 8 | Option to trim spaces | done | pass | pass | `trims_only_when_asked` |
+| 9 | Instant search that finds near words | done | pass | pass | search tests in `search.rs`, benchmark |
+| 10 | Case-sensitive and regex search | done | pass | pass | `case_sensitive_search_is_exact_only`, `regex_search_reports_a_bad_pattern` |
 
 "Real apps" means `tools/session/check_recorder.py`, run on both sessions with gedit, Chrome, LibreOffice Calc and a GTK 4 app. The recorder is the same program on both. Storage and search do not depend on the session.
 
