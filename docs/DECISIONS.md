@@ -6,6 +6,9 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **The clipboard thread never touches the disk.** Reading settings there stalled it for up to 70 ms while the disk was busy, and copies made 20 ms apart were lost. A second thread does all disk work.
 - **Ask for `UTF8_STRING` before `text/plain`.** GTK 3 apps such as gedit change line endings to Windows style in `text/plain`.
 - **Recognise GNOME's leftovers by content.** When an app closes, GNOME offers its text again without the password mark. Wayland gives no other sign. The recorder keeps a fingerprint of the last copy in memory. On disk it keeps only a yes or no: whether the last copy was one it must not save.
+- **Compare a leftover without its line endings.** GTK 3 apps give GNOME Windows line endings, so the same text comes back different.
+- **Private mode counts from the moment of the copy.** A large copy stays private even if private mode is turned off while it is still being read. After a restart, a private copy or password that is still on the clipboard stays unsaved.
+- **A copy that was cut short never replaces a full one.** When the same content is copied again and not read to the end, the item moves to the top and keeps its earlier formats.
 - **Do not trust an answer that comes late.** When a new copy arrives before the last one was read, the answer can hold the new copy's content. If the new copy is a password, or never says what it is, the older one is dropped.
 - **Known limit of that:** on Wayland, plain text copied from a GTK 4 app right after a rich copy of the same text looks like a leftover. The rich copy is put back.
 - **The same content is one item.** Copying it again moves it to the top and keeps the newest formats. Files and the same path as text are different items.

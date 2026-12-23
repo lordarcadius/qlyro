@@ -90,6 +90,20 @@ class Check:
         self.copy_until("text from gedit", select_and_copy,
                         lambda f: f.get(TEXT) == "gedit says नमस्ते\non two lines".encode())
         self.session.stop(app)
+        self.comes_back("gedit's own format after gedit closes", "application/x-gtk-text-buffer-rich-text")
+
+        with open(self.session.path("open.txt"), "w") as file:
+            file.write("open")
+        app = self.session.run("gedit", "--standalone", "open.txt")
+        self.copy_until("one line from gedit", select_and_copy, lambda f: f.get(TEXT) == b"open")
+        before = self.items()
+        self.set_private(True)
+        for shortcut in [("ctrl", "a"), ("a",), ("enter",), ("b",), *select_and_copy]:
+            self.session.keys(*shortcut)
+        time.sleep(0.5)
+        self.set_private(False)
+        self.session.stop(app)
+        self.stays_unsaved("two private lines from gedit are not saved, even after it closes", "a\nb", before)
 
         app = self.session.run(
             "google-chrome", f"--user-data-dir={self.session.path('chrome')}", "--no-first-run", "--password-store=basic",
@@ -141,7 +155,7 @@ class Check:
     def stays_unsaved(self, name, text, before):
         """The text must be on the clipboard, or the copy never happened."""
         time.sleep(0.8)
-        self.report(name, self.clipboard()[1] == text and self.items() == before)
+        self.report(name, (self.clipboard()[1] or "").replace("\r\n", "\n") == text and self.items() == before)
 
     def set_private(self, on):
         with sqlite3.connect(self.session.path("xdg_data_home/qlyro/history.db"), isolation_level="IMMEDIATE") as db:
