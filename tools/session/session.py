@@ -1,0 +1,217 @@
+"""A hidden GNOME session for tests, on X11 or Wayland.
+
+It has its own display, message bus, home folder and settings, so it cannot reach the real desktop
+or its clipboard. Closing it stops every program that was started in it.
+"""
+import ctypes
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from gi.repository import Gio, GLib
+
+SYSTEMD = """<node><interface name="org.freedesktop.systemd1.Manager">
+<method name="StartUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="StopUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="Subscribe"/>
+<signal name="JobRemoved"><arg type="u"/><arg type="o"/><arg type="s"/><arg type="s"/></signal>
+</interface></node>"""
+SETTINGS = [
+    ("org.gnome.shell", "welcome-dialog-last-shown-version", "'99'"),
+    ("org.gnome.desktop.interface", "enable-animations", "false"),
+    ("org.gnome.desktop.screensaver", "lock-enabled", "false"),
+    ("org.gnome.desktop.session", "idle-delay", "0"),
+]
+KEYS = dict(zip("1234567890", range(2, 12))) | dict(zip("qwertyuiop", range(16, 26)))
+KEYS |= dict(zip("asdfghjkl", range(30, 39))) | dict(zip("zxcvbnm", range(44, 51)))
+KEYS |= {"esc": 1, "enter": 28, "ctrl": 29, "shift": 42, "right": 106, "down": 108}
+REMOTE = "org.gnome.Mutter.RemoteDesktop"
+
+
+def wait_for(what, check, seconds=20):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.05)
+    raise TimeoutError(f"waited too long for {what}")
+
+
+class Session:
+    def __init__(self, kind):
+        assert kind in ("x11", "wayland")
+        self.kind = kind
+        self.folder = tempfile.mkdtemp(prefix="qlyro-session-")
+        self.programs = []
+        self.env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "USER", "LOGNAME", "SHELL")}
+        self.env |= {name: self.path(name.lower()) for name in (
+            "HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME")}
+        for name in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+            os.mkdir(self.env[name], 0o700)
+        self.env |= {"XDG_SESSION_TYPE": kind, "XDG_CURRENT_DESKTOP": "ubuntu:GNOME",
+                     "GDK_BACKEND": kind, "GSK_RENDERER": "cairo", "GVFS_DISABLE_FUSE": "1"}
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+        try:
+            self._start_bus()
+            self._start_x11() if kind == "x11" else self._start_wayland()
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def path(self, name):
+        return os.path.join(self.folder, name)
+
+    def run(self, *command, **options):
+        """Starts a program inside the session."""
+        log = open(self.path(os.path.basename(command[0]) + ".log"), "ab")
+        program = subprocess.Popen(command, env=self.env, cwd=self.folder, start_new_session=True,
+                                   **({"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log} | options))
+        self.programs.append(program)
+        return program
+
+    def stop(self, program):
+        """Closes a program at once, with everything it started."""
+        try:
+            os.killpg(program.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        program.wait()
+
+    def close(self):
+        for program in reversed(self.programs):
+            self.stop(program)
+        mark = f"XDG_RUNTIME_DIR={self.env['XDG_RUNTIME_DIR']}".encode()
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/environ", "rb") as file:
+                    if mark in file.read().split(b"\0"):
+                        os.kill(int(pid), signal.SIGKILL)
+            except (PermissionError, FileNotFoundError, ProcessLookupError):
+                pass
+        for mount in self._mounts():
+            subprocess.run(["fusermount", "-u", "-z", mount], check=False)
+        if self._mounts():
+            sys.exit(f"something is still mounted in {self.folder}, so it was not deleted")
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def _mounts(self):
+        with open("/proc/self/mountinfo") as file:
+            points = [line.split()[4] for line in file]
+        return [point for point in points if point.startswith(self.folder + "/")]
+
+    def keys(self, *names):
+        """Presses the keys together, like a shortcut."""
+        codes = [KEYS[name] for name in names]
+        for code, down in [(c, True) for c in codes] + [(c, False) for c in reversed(codes)]:
+            self._key(code, down)
+            time.sleep(0.008)
+
+    def _start_bus(self):
+        address = f"unix:path={self.path('bus')}"
+        self.run("dbus-daemon", "--session", "--nofork", f"--address={address}")
+        wait_for("the message bus", lambda: os.path.exists(self.path("bus")))
+        self.env["DBUS_SESSION_BUS_ADDRESS"] = address
+        for schema, key, value in SETTINGS:
+            subprocess.run(["gsettings", "set", schema, key, value], env=self.env, check=True)
+        flags = Gio.DBusConnectionFlags
+        self.bus = Gio.DBusConnection.new_for_address_sync(
+            address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None)
+        self._answer_as_systemd()
+        threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
+
+    def _answer_as_systemd(self):
+        """GNOME Shell waits for systemd before it starts XWayland."""
+        def answer(bus, _sender, path, interface, method, args, call):
+            if method == "Subscribe":
+                return call.return_value(None)
+            job = "/org/freedesktop/systemd1/job/1"
+            call.return_value(GLib.Variant("(o)", (job,)))
+            done = GLib.Variant("(uoss)", (1, job, args.unpack()[0], "done"))
+            GLib.timeout_add(50, lambda: bus.emit_signal(None, path, interface, "JobRemoved", done) and False)
+        interface = Gio.DBusNodeInfo.new_for_xml(SYSTEMD).interfaces[0]
+        self.bus.register_object("/org/freedesktop/systemd1", interface, answer, None, None)
+        Gio.bus_own_name_on_connection(self.bus, "org.freedesktop.systemd1", 0, None, None)
+
+    def _call(self, name, path, interface, method, args=None):
+        return self.bus.call_sync(name, path, interface, method, args, None, 0, 10000, None)
+
+    def _wait_for_shell(self):
+        """GNOME opens its overview some time after it starts, and the overview would take the keys."""
+        def overview(method, *value):
+            return self._call("org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties", method,
+                              GLib.Variant("(ss" + "v" * len(value) + ")", ("org.gnome.Shell", "OverviewActive", *value)))
+        closed_since = None
+
+        def stays_closed():
+            nonlocal closed_since
+            try:
+                if overview("Get").unpack()[0]:
+                    overview("Set", GLib.Variant("b", False))
+                    closed_since = time.monotonic()
+            except GLib.Error:
+                pass
+            return closed_since and time.monotonic() - closed_since > 0.7
+        wait_for("GNOME Shell", stays_closed)
+
+    def _start_x11(self):
+        cookie = self.path("xauthority")
+        read, write = os.pipe()
+        open(cookie, "w").close()
+        subprocess.run(["xauth", "-q", "-f", cookie, "add", ":0", ".", secrets.token_hex(16)], check=True)
+        self.run("Xvfb", "-displayfd", str(write), "-screen", "0", "1920x1080x24", "-auth", cookie,
+                 "-nolisten", "tcp", pass_fds=[write])
+        os.close(write)
+        with os.fdopen(read) as file:
+            display = f":{file.readline().strip()}"
+        entry = subprocess.run(["xauth", "-f", cookie, "list"], capture_output=True, text=True, check=True)
+        subprocess.run(["xauth", "-q", "-f", cookie, "add", display, ".", entry.stdout.split()[-1]], check=True)
+        self.env |= {"DISPLAY": display, "XAUTHORITY": cookie}
+        subprocess.run(["setxkbmap", "-rules", "evdev", "-model", "pc105", "-layout", "us"], env=self.env, check=True)
+        self.run("gnome-shell", "--x11")
+        self._wait_for_shell()
+        self._open_xtest(display, cookie)
+
+    def _open_xtest(self, display, cookie):
+        x11, xtest = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        before = os.environ.get("XAUTHORITY")
+        os.environ["XAUTHORITY"] = cookie
+        connection = ctypes.c_void_p(x11.XOpenDisplay(display.encode()))
+        os.environ.pop("XAUTHORITY") if before is None else os.environ.update(XAUTHORITY=before)
+        assert connection.value, "cannot send keys to the hidden display"
+
+        def key(code, down):
+            xtest.XTestFakeKeyEvent(connection, code + 8, int(down), ctypes.c_ulong(0))
+            x11.XSync(connection, 0)
+        self._key = key
+
+    def _start_wayland(self):
+        self.run("gnome-shell", "--headless", "--wayland", "--wayland-display", "qlyro-test",
+                 "--virtual-monitor", "1920x1080")
+
+        def x_display():
+            with open(self.path("gnome-shell.log")) as file:
+                return re.search(r"public X11 display (:\d+)", file.read())
+        display = wait_for("the X11 display", x_display)[1]
+        runtime = self.env["XDG_RUNTIME_DIR"]
+        cookies = wait_for("the X11 cookie", lambda: [f for f in os.listdir(runtime) if "Xwaylandauth" in f])
+        self.env |= {"WAYLAND_DISPLAY": "qlyro-test", "DISPLAY": display, "XAUTHORITY": os.path.join(runtime, cookies[0])}
+        self._wait_for_shell()
+        remote = self._call(REMOTE, "/org/gnome/Mutter/RemoteDesktop", REMOTE, "CreateSession").unpack()[0]
+        self._call(REMOTE, remote, REMOTE + ".Session", "Start")
+        self._key = lambda code, down: self._call(
+            REMOTE, remote, REMOTE + ".Session", "NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, down)))
