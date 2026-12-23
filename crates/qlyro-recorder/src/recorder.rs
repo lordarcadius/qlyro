@@ -126,7 +126,7 @@ impl Recorder {
         let max_bytes = self.saver.max_copy_bytes();
         let capture = Capture::start(&self.x, self.newest, time, at_start, max_bytes)?;
         self.captures.push(capture);
-        Ok(())
+        self.saver.send(Job::Started(self.newest))
     }
 
     /// Lets the capture that owns `window` continue with `step`.
@@ -172,6 +172,7 @@ impl Recorder {
                 at_start: capture.at_start,
                 password: offered.password,
                 bare: offered.bare,
+                cut_short: capture.cut_short,
                 formats: capture.formats,
             }))?;
         }

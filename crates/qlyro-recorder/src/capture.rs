@@ -20,6 +20,8 @@ pub struct Capture {
     pub window: Window,
     pub offered: Option<Offered>,
     pub formats: Vec<Format>,
+    /// Some of the formats it offered were not read.
+    pub cut_short: bool,
     pub deadline: Instant,
     max_bytes: usize,
     current: Option<Wanted>,
@@ -47,6 +49,7 @@ impl Capture {
             window,
             offered: None,
             formats: Vec::new(),
+            cut_short: false,
             deadline: Instant::now() + PATIENCE,
             max_bytes,
             current: None,
@@ -66,11 +69,17 @@ impl Capture {
     /// - the main content is still awaited, but it is doubtful
     /// - anything else is given up
     pub fn supersede(&mut self) {
+        self.cut_short |= !self.waiting.is_empty();
         self.waiting.clear();
-        if self.current.is_none() || (self.partial.is_none() && !self.formats.is_empty()) {
+        if self.current.is_none() {
             self.done = true;
         } else if self.partial.is_none() {
-            self.doubtful = true;
+            if self.formats.is_empty() {
+                self.doubtful = true;
+            } else {
+                self.cut_short = true;
+                self.done = true;
+            }
         }
     }
 
@@ -122,6 +131,7 @@ impl Capture {
             self.done = true;
             return Ok(());
         }
+        self.cut_short = true;
         self.leave_transfer(x)?;
         self.ask_next(x)
     }
@@ -139,8 +149,8 @@ impl Capture {
             let mut names = Vec::new();
             for atom in data.as_chunks().0 {
                 let atom = Atom::from_ne_bytes(*atom);
-                if atom != 0 {
-                    names.push((x.name(atom)?, atom));
+                if let Some(name) = x.name(atom)? {
+                    names.push((name, atom));
                 }
             }
             return self.formats_known(x, &names);

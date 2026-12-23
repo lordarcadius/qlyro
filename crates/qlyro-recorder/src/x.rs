@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use anyhow::{Context, Result};
 use x11rb::connection::Connection;
+use x11rb::errors::ReplyError;
 use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, Timestamp, Window, WindowClass,
@@ -79,13 +80,18 @@ impl X {
         Ok(self.conn.intern_atom(false, name.as_bytes())?.reply()?.atom)
     }
 
-    pub fn name(&mut self, atom: Atom) -> Result<String> {
+    /// Returns `None` for a number that names nothing. Apps can send any number.
+    pub fn name(&mut self, atom: Atom) -> Result<Option<String>> {
         if let Some(name) = self.names.get(&atom) {
-            return Ok(name.clone());
+            return Ok(Some(name.clone()));
         }
-        let reply = self.conn.get_atom_name(atom)?.reply()?;
+        let reply = match self.conn.get_atom_name(atom)?.reply() {
+            Ok(reply) => reply,
+            Err(ReplyError::X11Error(_)) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
         let name = String::from_utf8_lossy(&reply.name).into_owned();
         self.names.insert(atom, name.clone());
-        Ok(name)
+        Ok(Some(name))
     }
 }

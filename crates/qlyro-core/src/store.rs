@@ -143,8 +143,8 @@ impl Store {
             return Ok(None);
         };
         let tx = self.db.transaction()?;
-        let id = put_item(&tx, &clip, copied)?;
-        {
+        let (id, keeps_formats) = put_item(&tx, &clip, copied)?;
+        if !keeps_formats {
             let mut insert = tx.prepare_cached(
                 "INSERT INTO formats(item, position, name, data) VALUES(?1, ?2, ?3, ?4)",
             )?;
@@ -184,11 +184,6 @@ impl Store {
             })?
             .collect::<Result<_>>()?;
         Ok((!formats.is_empty()).then_some(formats))
-    }
-
-    pub fn hash(&self, id: i64) -> Result<[u8; 32]> {
-        self.db
-            .query_row("SELECT hash FROM items WHERE id = ?1", [id], |r| r.get(0))
     }
 
     /// Whether the latest copy was one that must not be saved. Nothing about it is stored.
@@ -342,8 +337,8 @@ fn set_value(db: &Connection, name: &str, value: impl rusqlite::ToSql) -> Result
     Ok(())
 }
 
-/// Adds the item, or moves the item with the same content to `copied` and drops its old formats.
-fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<i64> {
+/// Adds or moves the item. Returns its id, and whether it keeps the formats it already has.
+fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<(i64, bool)> {
     let hash = clip.hash();
     let known: Option<(i64, i64, String)> = tx
         .prepare_cached("SELECT id, copied, text FROM items WHERE hash = ?1")?
@@ -374,18 +369,22 @@ fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<i64> {
         for word in words::distinct(&text) {
             count.execute([word])?;
         }
-        return Ok(id);
+        return Ok((id, false));
     };
     let copied = copied.max(before);
     if copied != before {
         unindex_text(tx, before, &text)?;
         index_text(tx, copied, &text)?;
     }
-    tx.prepare_cached("UPDATE items SET copied = ?2, size = ?3 WHERE id = ?1")?
-        .execute(params![id, copied, size])?;
-    tx.prepare_cached("DELETE FROM formats WHERE item = ?1")?
-        .execute([id])?;
-    Ok(id)
+    tx.prepare_cached("UPDATE items SET copied = ?2 WHERE id = ?1")?
+        .execute([id, copied])?;
+    if !clip.cut_short {
+        tx.prepare_cached("UPDATE items SET size = ?2 WHERE id = ?1")?
+            .execute([id, size])?;
+        tx.prepare_cached("DELETE FROM formats WHERE item = ?1")?
+            .execute([id])?;
+    }
+    Ok((id, clip.cut_short))
 }
 
 fn enforce_limits(tx: &Transaction, settings: &Settings) -> Result<()> {

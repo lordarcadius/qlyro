@@ -123,7 +123,7 @@ impl Search {
                 self.find_all_words(&parts, &mut hits)?;
             }
             if !hits.full() {
-                self.load_new_words()?;
+                self.refresh_words()?;
                 self.find_near_words(query, &mut hits)?;
             }
         }
@@ -228,6 +228,20 @@ impl Search {
         self.lookup(&groups.join(" AND "), true, |_| true, hits)
     }
 
+    fn refresh_words(&mut self) -> Result<()> {
+        self.load_new_words()?;
+        let count: i64 = self
+            .db
+            .prepare_cached("SELECT count(*) FROM words")?
+            .query_row([], |r| r.get(0))?;
+        // Ids are never used again, so a different count means that words were removed.
+        if count as usize != self.words.count() {
+            self.words = Words::default();
+            self.load_new_words()?;
+        }
+        Ok(())
+    }
+
     fn load_new_words(&mut self) -> Result<()> {
         let mut query = self
             .db
@@ -280,7 +294,7 @@ fn quote(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Clip, Format, Store, TEXT};
+    use crate::{Clip, Format, Settings, Store, TEXT};
 
     struct History {
         dir: tempfile::TempDir,
@@ -452,5 +466,23 @@ mod tests {
         let history = History::new(&["item 1", "item 2", "item 3"]);
         let hits = history.search().find("item", SearchOptions::default(), 2);
         assert_eq!(hits.unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_open_search_forgets_words_of_removed_items() {
+        let mut history = History::new(&["reciept", "receipts"]);
+        let mut search = history.search();
+        let mut find = |query| {
+            let hits = search.find(query, SearchOptions::default(), 50).unwrap();
+            hits.into_iter().map(|h| h.item.text).collect::<Vec<_>>()
+        };
+        assert_eq!(find("reciept"), ["reciept"]);
+        let settings = Settings {
+            max_items: 1,
+            ..Settings::default()
+        };
+        history.store.save_settings(&settings).unwrap();
+        history.copy("receipts");
+        assert_eq!(find("reciept"), ["receipts"]);
     }
 }

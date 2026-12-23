@@ -19,6 +19,10 @@ struct Word {
 }
 
 impl Words {
+    pub fn count(&self) -> usize {
+        self.list.len()
+    }
+
     pub fn add(&mut self, id: i64, text: String) {
         self.last_id = id;
         self.list.push(Word {

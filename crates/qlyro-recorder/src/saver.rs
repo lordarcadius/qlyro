@@ -16,6 +16,7 @@ use crate::now_micros;
 const MAX_WAIT: Duration = Duration::from_secs(60);
 
 pub enum Job {
+    Started(i64),
     Copied(Copied),
     PasswordCopied(i64),
     Emptied { newest: i64, time: Timestamp },
@@ -76,6 +77,7 @@ fn run(
             max_copy_mb.store(settings.max_copy_mb, Ordering::Relaxed);
         }
         let result = match jobs.recv_timeout(wait.unwrap_or(MAX_WAIT).min(MAX_WAIT)) {
+            Ok(Job::Started(copied)) => history.started(copied).map(|()| None),
             Ok(Job::Copied(copy)) => history.copied(copy),
             Ok(Job::PasswordCopied(copied)) => history.password_copied(copied).map(|()| None),
             Ok(Job::Emptied { newest, time }) => history.emptied(newest, time),

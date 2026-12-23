@@ -35,6 +35,7 @@ pub struct Clip {
     kind: Kind,
     main: usize,
     formats: Vec<Format>,
+    pub(crate) cut_short: bool,
 }
 
 impl Clip {
@@ -52,7 +53,14 @@ impl Clip {
             kind,
             main,
             formats,
+            cut_short: false,
         })
+    }
+
+    /// Some formats may be missing, so it must not replace the formats of an item in the history.
+    pub fn cut_short(mut self) -> Self {
+        self.cut_short = true;
+        self
     }
 
     pub fn kind(&self) -> Kind {
@@ -72,7 +80,7 @@ impl Clip {
     }
 
     /// Identifies the content. Two copies with the same hash are the same history item.
-    pub fn hash(&self) -> [u8; 32] {
+    pub(crate) fn hash(&self) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&[self.kind as u8]);
         hasher.update(self.main());

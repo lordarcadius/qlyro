@@ -153,6 +153,7 @@ pub struct Copy {
     formats: Vec<(String, Vec<u8>)>,
     stuck: Option<String>,
     late: Option<String>,
+    broken_list: bool,
     part_delay: Duration,
 }
 
@@ -174,6 +175,12 @@ impl Copy {
     /// The app answers a request for this format after its next copy, with that copy's content.
     pub fn late_on(mut self, name: &str) -> Self {
         self.late = Some(name.into());
+        self
+    }
+
+    /// The list of formats also holds a number that is not a format.
+    pub fn with_broken_list(mut self) -> Self {
+        self.broken_list = true;
         self
     }
 
@@ -253,6 +260,7 @@ fn serve(conn: &RustConnection, window: Window, copies: &Receiver<Copy>, owned: 
     let mut offered: Vec<(Atom, Vec<u8>)> = Vec::new();
     let mut stuck = None;
     let mut late = None;
+    let mut broken_list = false;
     let mut held = None;
     let mut released = None;
     let mut delay = Duration::ZERO;
@@ -268,6 +276,7 @@ fn serve(conn: &RustConnection, window: Window, copies: &Receiver<Copy>, owned: 
                 stuck = copy.stuck.map(|name| atom(conn, &name));
                 late = copy.late.map(|name| atom(conn, &name));
                 released = held.take();
+                broken_list = copy.broken_list;
                 delay = copy.part_delay;
                 conn.set_selection_owner(window, clipboard, CURRENT_TIME)
                     .unwrap();
@@ -284,7 +293,10 @@ fn serve(conn: &RustConnection, window: Window, copies: &Receiver<Copy>, owned: 
                 Event::SelectionRequest(e) if Some(e.target) != stuck => {
                     let mut property = e.property;
                     if e.target == targets {
-                        let atoms: Vec<Atom> = offered.iter().map(|(a, _)| *a).collect();
+                        let mut atoms: Vec<Atom> = offered.iter().map(|(a, _)| *a).collect();
+                        if broken_list {
+                            atoms.insert(0, 0x1FFF_FFFF);
+                        }
                         let kind = AtomEnum::ATOM;
                         conn.change_property32(
                             PropMode::REPLACE,

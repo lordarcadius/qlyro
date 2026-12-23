@@ -106,6 +106,33 @@ fn a_stuck_app_does_not_hold_up_other_copies() {
 }
 
 #[test]
+fn a_broken_list_of_formats_does_not_stop_the_recorder() {
+    let session = Session::recording();
+    let app = session.app();
+    app.copy(Copy::of(&[("UTF8_STRING", b"one")]).with_broken_list());
+    session.wait_for_items(1);
+    app.copy_text("two");
+    session.wait_for_items(2);
+}
+
+#[test]
+fn a_cut_short_copy_keeps_the_formats_saved_before() {
+    let session = Session::recording();
+    let app = session.app();
+    let rich = || Copy::of(&[("UTF8_STRING", b"rich"), ("text/html", b"<b>rich</b>")]);
+    app.copy(rich());
+    let full = session.formats(&session.wait_for_items(1)[0]);
+    app.copy_text("between");
+    session.wait_for_items(2);
+    app.copy(rich().stuck_on("text/html"));
+    settle();
+    app.copy_text("next");
+    let items = session.wait_for_items(3);
+    assert_eq!(session.texts(), ["next", "rich", "between"]);
+    assert_eq!(session.formats(&items[1]), full);
+}
+
+#[test]
 fn skips_a_copy_over_the_size_limit() {
     let session = Session::recording();
     session.change_settings(|s| s.max_copy_mb = 1);
@@ -142,8 +169,10 @@ fn never_saves_a_password() {
 
     gnome.copy(leftover("not a password"));
     session.wait_for_items(1);
-    let everything = std::fs::read(session.database()).unwrap();
-    assert!(!everything.windows(7).any(|w| w == b"hunter2"));
+    for file in ["history.db", "history.db-wal"] {
+        let content = std::fs::read(session.database().with_file_name(file)).unwrap();
+        assert!(!content.windows(7).any(|w| w == b"hunter2"), "{file}");
+    }
 }
 
 #[test]
@@ -173,17 +202,30 @@ fn saves_nothing_in_private_mode() {
     let (app, gnome) = (session.app(), session.app());
     session.change_settings(|s| s.private = true);
     app.copy(Copy::of(&[
-        ("UTF8_STRING", b"private text"),
+        ("UTF8_STRING", b"private\ntext"),
         ("text/html", b"<p>private text"),
     ]));
     settle();
     session.change_settings(|s| s.private = false);
     app.close();
-    gnome.copy(leftover("private text"));
+    gnome.copy(leftover("private\r\ntext"));
     settle();
     assert!(session.items().is_empty());
     gnome.copy(leftover("public text"));
     session.wait_for_items(1);
+}
+
+#[test]
+fn a_copy_started_in_private_mode_stays_private() {
+    let session = Session::recording();
+    let app = session.app();
+    session.change_settings(|s| s.private = true);
+    let large = vec![b'x'; 2_000_000];
+    app.copy(Copy::of(&[("UTF8_STRING", &large)]).slowly(Duration::from_millis(100)));
+    std::thread::sleep(Duration::from_millis(200));
+    session.change_settings(|s| s.private = false);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(session.items().is_empty());
 }
 
 #[test]
@@ -192,17 +234,17 @@ fn puts_the_full_copy_back_after_its_app_closes() {
     let (app, gnome) = (session.app(), session.app());
     let html = "<i>cell</i>".repeat(100_000);
     app.copy(Copy::of(&[
-        ("UTF8_STRING", b"cell"),
+        ("UTF8_STRING", b"two\ncells"),
         ("text/html", html.as_bytes()),
     ]));
     session.wait_for_items(1);
     app.close();
-    gnome.copy(leftover("cell"));
+    gnome.copy(leftover("two\r\ncells"));
     let pasted = |target: &str| paste(&session.display, target);
     wait_until("the full copy", || pasted("text/html").is_some());
     assert!(pasted("text/html").unwrap() == html.as_bytes());
     for name in ["UTF8_STRING", TEXT, "text/plain", "STRING"] {
-        assert_eq!(pasted(name).as_deref(), Some(&b"cell"[..]), "{name}");
+        assert_eq!(pasted(name).as_deref(), Some(&b"two\ncells"[..]), "{name}");
     }
     assert_eq!(pasted("image/png"), None);
     assert_eq!(session.items().len(), 1);
