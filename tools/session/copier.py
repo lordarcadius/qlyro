@@ -22,6 +22,7 @@ COPIES = {
           ("x-special/gnome-copied-files", b"copy\nfile:///etc/hostname")],
     "4": [(TEXT, b"hunter2"), ("x-kde-passwordManagerHint", b"secret")],
     "6": [(TEXT, b"0123456789abcde\n" * (100 * 65536))],
+    "7": [(TEXT, b"a second copy..\n" * (100 * 65536))],
 }
 
 

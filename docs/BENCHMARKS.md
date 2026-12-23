@@ -21,19 +21,19 @@ On both sessions, with another app in use before each open:
 
 | Search | Typical | Slowest |
 |---|---|---|
-| Exact, rare word | 0.9 ms | 3.1 ms |
-| Exact, common word, first 50 | 0.2 ms | 0.3 ms |
-| Exact, middle of a word | 0.6 ms | 1.0 ms |
-| Exact, no result | 5.3 ms | 5.5 ms |
-| Two letters, no result | 11.0 ms | 13.9 ms |
-| All words, any order | 2.0 ms | 2.6 ms |
-| One mistyped word | 0.9 ms | 1.0 ms |
-| Two mistyped words | 2.5 ms | 2.8 ms |
-| Case-sensitive, no result | 13.1 ms | 15.0 ms |
-| Regex, rare | 13.7 ms | 14.4 ms |
+| Exact, rare word | 0.9 ms | 3.0 ms |
+| Exact, common word, first 50 | 0.1 ms | 0.2 ms |
+| Exact, middle of a word | 0.6 ms | 0.7 ms |
+| Exact, no result | 5.5 ms | 5.9 ms |
+| Two letters, no result | 10.8 ms | 13.5 ms |
+| All words, any order | 1.9 ms | 2.5 ms |
+| One mistyped word | 0.8 ms | 1.0 ms |
+| Two mistyped words | 2.6 ms | 2.8 ms |
+| Case-sensitive, no result | 12.7 ms | 14.9 ms |
+| Regex, rare | 12.8 ms | 13.1 ms |
 
-- Open the search: 22 ms, once. After old items are removed, the next search that finds too little can take this long again, because it reads the word list again.
-- Save one copy when the history is full: 0.9 ms typical.
-- Slowest single save while adding 100,000 items: 183 ms. The clipboard thread does not wait for it.
+- Open the search: 21 ms, once. After old items are removed, the next search that finds too little can take this long again, because it reads the word list again.
+- Save one copy when the history is full: 1.0 ms typical.
+- Slowest single save while adding 100,000 items: 91 ms. The clipboard thread does not wait for it.
 - Two letters, case-sensitive and regex searches read every item, so their time grows with the history.
-- Recorder when idle: no measurable CPU in 5 seconds. 9 MB of memory on X11 and 25 MB on Wayland, after recording 100 MB of text.
+- Recorder when idle: no measurable CPU in 5 seconds. 10 MB of memory on X11 and 58 MB on Wayland, after two 100 MB copies and then a small one.

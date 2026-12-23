@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Runs the recorder with real apps in hidden GNOME sessions: check_recorder.py [x11] [wayland]"""
+import itertools
 import json
 import os
 import sqlite3
@@ -33,9 +34,14 @@ class Check:
         self.session = session
         self.failed = 0
         folder = session.path("xdg_data_home/qlyro")
-        self.recorder = session.run(RECORDER)
-        wait_for("the recorder", lambda: "recording" in self.read(session.path("qlyro-recorder.log")))
+        self.start_recorder()
         self.db = sqlite3.connect(f"file:{folder}/history.db?mode=ro", uri=True)
+
+    def start_recorder(self):
+        log = self.session.path("qlyro-recorder.log")
+        starts = self.read(log).count("recording") if os.path.exists(log) else 0
+        self.recorder = self.session.run(RECORDER)
+        wait_for("the recorder", lambda: self.read(log).count("recording") > starts)
 
     @staticmethod
     def read(path):
@@ -105,6 +111,17 @@ class Check:
         self.session.stop(app)
         self.stays_unsaved("two private lines from gedit are not saved, even after it closes", "a\nb", before)
 
+        app = self.session.run("gedit", "--standalone", "note.txt")
+        self.copy_until("a copy before a clear", select_and_copy, lambda f: b"gedit says" in f.get(TEXT, b""))
+        self.change_settings(clear_every_minutes=1000, next_clear=1)
+        self.copy_until("the timed clear leaves only the next copy", select_and_copy,
+                        lambda f: b"gedit says" in f.get(TEXT, b"") and len(self.items()) == 1)
+        self.clear()
+        self.copy_until("the same copy again after a clear", select_and_copy, lambda f: b"gedit says" in f.get(TEXT, b""))
+        self.clear()
+        self.session.stop(app)
+        self.stays_unsaved("a cleared copy stays cleared when its app closes", "gedit says नमस्ते\non two lines", [])
+
         app = self.session.run(
             "google-chrome", f"--user-data-dir={self.session.path('chrome')}", "--no-first-run", "--password-store=basic",
             f"--ozone-platform={self.session.kind}", "data:text/html,<b>Bold</b> page")
@@ -158,24 +175,73 @@ class Check:
         self.report(name, (self.clipboard()[1] or "").replace("\r\n", "\n") == text and self.items() == before)
 
     def set_private(self, on):
+        self.change_settings(private=int(on))
+
+    def change_settings(self, **values):
         with sqlite3.connect(self.session.path("xdg_data_home/qlyro/history.db"), isolation_level="IMMEDIATE") as db:
-            db.execute("INSERT OR REPLACE INTO settings (name, value) VALUES ('private', ?)", (int(on),))
+            db.executemany("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", values.items())
+
+    def clear(self):
+        """The search index stays, because this Python cannot open it."""
+        with sqlite3.connect(self.session.path("xdg_data_home/qlyro/history.db"), isolation_level="IMMEDIATE") as db:
+            db.execute("PRAGMA foreign_keys = ON")
+            db.execute("DELETE FROM items")
+            db.execute("DELETE FROM words")
+
+    def large_app(self, line, key):
+        """GTK 4 cannot send this much on X11, so a GTK 3 app does it there, without a key."""
+        if self.session.kind == "wayland":
+            return self.session.run(sys.executable, os.path.join(HERE, "copier.py")), [(key,)]
+        code = ("import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk, Gdk;"
+                f"Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text({line!r} * (100 * 65536), -1); Gtk.main()")
+        return self.session.run(sys.executable, "-c", code), []
 
     def large_copy(self):
-        """GTK 4 cannot send this much on X11, so a GTK 3 app does it there."""
-        if self.session.kind == "wayland":
-            app = self.session.run(sys.executable, os.path.join(HERE, "copier.py"))
-            keys = [("6",)]
-        else:
-            code = ("import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk, Gdk;"
-                    "Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text('0123456789abcde\\n' * (100 * 65536), -1); Gtk.main()")
-            app = self.session.run(sys.executable, "-c", code)
-            keys = []
-        self.copy_until("100 MB of text", keys,
-                        lambda f: f.get(TEXT) == b"0123456789abcde\n" * (100 * 65536))
+        line = "0123456789abcde\n"
+        app, keys = self.large_app(line, "6")
+        self.copy_until("100 MB of text", keys, lambda f: f.get(TEXT) == line.encode() * (100 * 65536))
+        before = self.items()
+        self.session.stop(app)
+        time.sleep(1.5)
+        whole = self.clipboard()[1] == line * (100 * 65536)
+        self.report("all 100 MB come back after the app closes", whole and self.items() == before)
+
+    def kill_during_a_save(self):
+        line = "a second copy..\n"
+        before = self.items()
+        def written():
+            return int(self.read(f"/proc/{self.recorder.pid}/io").split("wchar:")[1].split()[0])
+        start = written()
+        app, keys = self.large_app(line, "7")
+        presses = itertools.count()
+        def saving():
+            # The app takes a moment to open, so the key is pressed again until it copies.
+            if keys and next(presses) % 20 == 0:
+                self.session.keys(*keys[0])
+            return self.happens_soon(lambda: written() > start + 20_000_000)
+        wait_for("the save", saving)
+        self.session.stop(self.recorder)
+        intact = self.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        self.report("a kill in the middle of a save damages nothing", intact and self.items() == before)
+        self.start_recorder()
+        self.copy_until("the copy being saved is there after a restart", [],
+                        lambda f: f.get(TEXT) == line.encode() * (100 * 65536) and self.items()[1:] == before)
         self.session.stop(app)
 
+    @staticmethod
+    def happens_soon(ready):
+        """Looks often for 50 ms, because a save takes only about 200 ms."""
+        end = time.monotonic() + 0.05
+        while time.monotonic() < end:
+            if ready():
+                return True
+        return False
+
     def idle_cost(self):
+        """Runs after the large copies, whose memory must be free again once something else is copied."""
+        app = self.session.run(sys.executable, os.path.join(HERE, "copier.py"))
+        self.copy_until("a small copy after the large ones", [("1",)], lambda f: "text/html" in f)
+        self.session.stop(app)
         time.sleep(1)
         def cpu_ticks():
             fields = self.read(f"/proc/{self.recorder.pid}/stat").rsplit(")", 1)[1].split()
@@ -196,6 +262,7 @@ def main():
             check.exact_copies()
             check.real_apps()
             check.large_copy()
+            check.kill_during_a_save()
             check.idle_cost()
             failed += check.failed
     sys.exit(1 if failed else 0)
