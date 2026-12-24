@@ -6,7 +6,8 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 - Stage 0, proof: done on X11 and Wayland, in hidden sessions. Real Wayland login check: before release.
 - Stage 1: done on X11 and Wayland, in hidden sessions. The Kronos check passed.
-- Stage 2: built and passing on X11 and Wayland, in hidden sessions. The Kronos check is next.
+- Stage 2: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
+  - Open, for Vipul to accept or not: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
 - Stage 3: to do.
 - Stage 4: to do.
 - Stage 5: to do.
@@ -31,17 +32,17 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 11 | Bar menu with recent items, click to copy | testing | pass | pass | `the bar menu opens the popup`, `a click in the bar menu copies an item` |
-| 12 | Centred popup with search | testing | pass | pass | `the popup takes typing at once`, `a mistyped search finds the item`, `a click outside closes the popup`, speed run |
-| 13 | Shortcuts: open, next, previous, clear, private mode | testing | pass | pass | the shortcut checks, `setup adds five shortcuts and keeps the person's own`, `holding the shortcut opens or closes the popup once` |
-| 14 | Pin | testing | pass | pass | `Ctrl P pins an item`, `a pinned item outlives the limit`, `clear leaves the pinned items`, pin tests in `store.rs` |
-| 15 | Delete and clear, with confirm and undo | testing | pass | pass | `Ctrl Z brings it back`, `clear asks first`, `Undo in the notification brings all back`, `a removed item does not come back after a crash` |
-| 16 | Image and text preview | testing | pass | pass | `Space shows a picture large, and the panel keeps its size`, `a preview of 107 MB of text does not block the popup` |
-| 17 | Copy as plain text | testing | pass | pass | `Shift Enter copies only the plain text` |
-| 18 | Full keyboard control | testing | pass | pass | `match case works with keys`, `regex search works with keys`, `the private button works with keys`, `the clear button works with keys`, and all checks without a click |
-| 19 | Light and dark themes | testing | pass | pass | `the popup follows the desktop's light and dark style`, `a chosen theme wins` |
-| 20 | Optional notifications | testing | pass | pass | `a notification for each copy, only when chosen`, `a password is in no notification and no log` |
-| 21 | First-run setup and start at login | testing | pass | pass | `nothing changes before setup is finished`, `both programs start at login`, the four `Settings` checks, `only the new shortcut opens the popup`, `check_login.py` with a real systemd |
+| 11 | Bar menu with recent items, click to copy | done | pass | pass | `the bar menu opens the popup`, `a click in the bar menu copies an item` |
+| 12 | Centred popup with search | done | pass | pass | `the popup takes typing at once`, `a mistyped search finds the item`, `a click outside closes the popup`, speed run |
+| 13 | Shortcuts: open, next, previous, clear, private mode | done | pass | pass | the shortcut checks, `setup adds five shortcuts and keeps the person's own`, `holding the shortcut opens or closes the popup once` |
+| 14 | Pin | done | pass | pass | `Ctrl P pins an item`, `a pinned item outlives the limit`, `clear leaves the pinned items`, pin tests in `store.rs` |
+| 15 | Delete and clear, with confirm and undo | done | pass | pass | `Ctrl Z brings it back`, `clear asks first`, `Undo in the notification brings all back`, `a removed item does not come back after a crash` |
+| 16 | Image and text preview | done | pass | pass | `Space shows a picture large, and the panel keeps its size`, `a preview of 107 MB of text does not block the popup` |
+| 17 | Copy as plain text | done | pass | pass | `Shift Enter copies only the plain text` |
+| 18 | Full keyboard control | done | pass | pass | `match case works with keys`, `regex search works with keys`, `the private button works with keys`, `the clear button works with keys`, and all checks without a click |
+| 19 | Light and dark themes | done | pass | pass | `the popup follows the desktop's light and dark style`, `a chosen theme wins` |
+| 20 | Optional notifications | done | pass | pass | `a notification for each copy, only when chosen`, `a password is in no notification and no log` |
+| 21 | First-run setup and start at login | done | pass | pass | `nothing changes before setup is finished`, `both programs start at login`, the four `Settings` checks, `only the new shortcut opens the popup`, `check_login.py` with a real systemd |
 
 The names are the checks of `tools/session/check_popup.py`, which uses the app with keys and mouse on both sessions. `check_login.py` runs on X11 only, because systemd does the same on both.
 
