@@ -6,7 +6,9 @@
     <file>dark.css</file>
   </gresource>
   <gresource prefix="/app/qlyro/icons/scalable/actions">
+    <file alias="qlyro-add-symbolic.svg">icons/qlyro-add-symbolic.svg</file>
     <file alias="qlyro-delete-symbolic.svg">icons/qlyro-delete-symbolic.svg</file>
+    <file alias="qlyro-edit-symbolic.svg">icons/qlyro-edit-symbolic.svg</file>
     <file alias="qlyro-files-symbolic.svg">icons/qlyro-files-symbolic.svg</file>
     <file alias="qlyro-link-symbolic.svg">icons/qlyro-link-symbolic.svg</file>
     <file alias="qlyro-picture-symbolic.svg">icons/qlyro-picture-symbolic.svg</file>
@@ -15,6 +17,7 @@
     <file alias="qlyro-private-symbolic.svg">icons/qlyro-private-symbolic.svg</file>
     <file alias="qlyro-rich-symbolic.svg">icons/qlyro-rich-symbolic.svg</file>
     <file alias="qlyro-search-symbolic.svg">icons/qlyro-search-symbolic.svg</file>
+    <file alias="qlyro-tag-symbolic.svg">icons/qlyro-tag-symbolic.svg</file>
     <file alias="qlyro-text-symbolic.svg">icons/qlyro-text-symbolic.svg</file>
   </gresource>
 </gresources>

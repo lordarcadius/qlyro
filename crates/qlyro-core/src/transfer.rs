@@ -217,7 +217,8 @@ impl Export {
         Ok(export)
     }
 
-    /// The settings with higher limits, if the current ones have no room for the new items.
+    /// The settings with higher limits, if the current ones have no room for the new items. They
+    /// leave some more room, so that the next copy does not remove the oldest item.
     pub fn higher_limits(&self, store: &Store) -> Result<Option<Settings>> {
         let (mut count, mut bytes) = store.counted()?;
         self.each(|item| {
@@ -231,9 +232,10 @@ impl Export {
         let max_items = u32::try_from(count).unwrap_or(u32::MAX);
         let max_total_mb = u32::try_from((bytes + MEGABYTE - 1) / MEGABYTE).unwrap_or(u32::MAX);
         let fits = max_items <= settings.max_items && max_total_mb <= settings.max_total_mb;
+        let with_room = |needed: u32, least: u32| needed.saturating_add((needed / 4).max(least));
         Ok((!fits).then(|| Settings {
-            max_items: settings.max_items.max(max_items),
-            max_total_mb: settings.max_total_mb.max(max_total_mb),
+            max_items: settings.max_items.max(with_room(max_items, 1_000)),
+            max_total_mb: settings.max_total_mb.max(with_room(max_total_mb, 100)),
             ..settings
         }))
     }
@@ -600,8 +602,8 @@ mod tests {
         to.store.save_settings(&small).unwrap();
         let higher = export.higher_limits(&to.store).unwrap().unwrap();
         let wanted = Settings {
-            max_items: 4,
-            max_total_mb: 3,
+            max_items: 1_004,
+            max_total_mb: 103,
             ..small
         };
         assert_eq!(higher, wanted);
@@ -609,6 +611,6 @@ mod tests {
         export.import(&mut to.store, |_| ()).unwrap();
         assert_eq!(to.store.over_limits(&higher).unwrap(), 0);
         to.store.save(text("one more"), 9).unwrap();
-        assert_eq!(to.store.recent(9).unwrap().len(), 5);
+        assert_eq!(to.store.recent(9).unwrap().len(), 6);
     }
 }

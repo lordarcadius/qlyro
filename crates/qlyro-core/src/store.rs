@@ -695,6 +695,7 @@ impl Store {
         Ok(settings)
     }
 
+    /// Also removes the items that lower limits leave no room for.
     pub fn save_settings(&mut self, settings: &Settings) -> Result<()> {
         let values = [
             ("max_items", settings.max_items),
@@ -732,7 +733,9 @@ impl Store {
             })
             .collect();
         set_value(&tx, "ignored", ignored.join("\n"))?;
-        tx.commit()
+        enforce_limits(&tx, settings)?;
+        tx.commit()?;
+        self.release_space()
     }
 
     fn value<T: rusqlite::types::FromSql>(&self, name: &str) -> Result<Option<T>> {

@@ -139,6 +139,49 @@ impl Preview {
         }
     }
 
+    /// Lets the person select a part of the text with the mouse or the keyboard.
+    pub fn let_select(&self) {
+        self.scroll.set_can_focus(true);
+        self.scroll.set_focusable(false);
+        self.text.set_can_focus(true);
+        self.text.set_accepts_tab(false);
+    }
+
+    /// Lets the person change `text`, which is all of the item's text.
+    pub fn edit(&self, text: &str) {
+        let buffer = self.text.buffer();
+        buffer.set_enable_undo(false);
+        buffer.set_text(text);
+        buffer.set_enable_undo(true);
+        buffer.set_modified(false);
+        buffer.place_cursor(&buffer.start_iter());
+        self.text.set_editable(true);
+        self.text.set_cursor_visible(true);
+        self.text.set_accepts_tab(true);
+        self.text.grab_focus();
+    }
+
+    pub fn edited(&self) -> glib::GString {
+        let buffer = self.text.buffer();
+        let (start, end) = buffer.bounds();
+        buffer.text(&start, &end, true)
+    }
+
+    pub fn is_changed(&self) -> bool {
+        self.text.buffer().is_modified()
+    }
+
+    pub fn connect_changed(&self, act: impl Fn() + 'static) {
+        self.text.buffer().connect_changed(move |_| act());
+    }
+
+    pub fn stop_editing(&self) {
+        self.text.set_editable(false);
+        self.text.set_cursor_visible(false);
+        self.text.set_accepts_tab(false);
+        self.forget();
+    }
+
     pub fn scroll(&self, pages: f64) {
         let place = self.scroll.vadjustment();
         place.set_value(place.value() + pages * place.page_increment());

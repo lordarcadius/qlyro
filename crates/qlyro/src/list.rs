@@ -238,10 +238,7 @@ impl List {
         drop(rows);
         self.selection.set_selected(at);
         if select != Select::Same {
-            self.widget.vadjustment().set_value(0.0);
-            if at > ROWS_IN_VIEW {
-                self.scroll_to(at);
-            }
+            self.scroll_to(if at > ROWS_IN_VIEW { at } else { 0 });
         }
     }
 

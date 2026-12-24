@@ -78,8 +78,8 @@ impl Shortcut {
     }
 }
 
-/// Adds the shortcuts next to the person's own ones. Returns false without GNOME's settings.
-pub fn save(shortcuts: &[(&Shortcut, &str)], program: &str) -> bool {
+/// Adds the shortcut next to the person's own ones. Returns false without GNOME's settings.
+pub fn save(shortcut: &Shortcut, keys: &str, program: &str) -> bool {
     if !is_installed(MEDIA_KEYS) || !is_installed(CUSTOM) {
         return false;
     }
@@ -89,26 +89,31 @@ pub fn save(shortcuts: &[(&Shortcut, &str)], program: &str) -> bool {
         .iter()
         .map(|path| path.to_string())
         .collect();
-    for (shortcut, keys) in shortcuts {
-        let path = shortcut.path();
-        let one = gio::Settings::with_path(CUSTOM, &path);
-        let command = format!("{program} {}", shortcut.command);
-        let name = format!("Qlyro: {}", shortcut.name.to_lowercase());
-        for (key, value) in [("name", &*name), ("command", &*command), ("binding", keys)] {
-            if one.set_string(key, value).is_err() {
-                return false;
-            }
-        }
-        if !paths.contains(&path) {
-            paths.push(path);
+    let path = shortcut.path();
+    let one = gio::Settings::with_path(CUSTOM, &path);
+    let command = format!("{program} {}", shortcut.command);
+    let name = format!("Qlyro: {}", shortcut.name.to_lowercase());
+    for (key, value) in [("name", &*name), ("command", &*command), ("binding", keys)] {
+        if one.set_string(key, value).is_err() {
+            return false;
         }
     }
-    let saved = settings.set_strv(LIST, paths).is_ok();
+    let mut saved = true;
+    if !paths.contains(&path) {
+        paths.push(path);
+        saved = settings.set_strv(LIST, paths).is_ok();
+    }
     gio::Settings::sync();
     saved
 }
 
-pub fn owner(keys: &str) -> Option<Owner> {
+/// Who else has these keys than `shortcut`.
+pub fn owner(keys: &str, shortcut: &Shortcut) -> Option<Owner> {
+    let own = std::iter::once(&OPEN).chain(&OTHERS);
+    let mut others = own.filter(|other| other.command != shortcut.command);
+    if let Some(other) = others.find(|other| same(&other.keys(), keys)) {
+        return Some(Owner::Other(other.name.into()));
+    }
     for schema in GNOME_KEYS.into_iter().filter(|schema| is_installed(schema)) {
         let settings = gio::Settings::new(schema);
         let known = settings.settings_schema()?;
@@ -151,7 +156,10 @@ pub fn notification_keys_without(keys: &str) -> Vec<String> {
     left.map(|one| one.to_string()).collect()
 }
 
-/// Whether the extension with the same usual shortcuts is on.
+/// What to tell the person while the extension with the same usual shortcuts is on.
+pub const BOTH_REACT: &str = "The Clipboard Indicator extension is on and uses some of the same keys. \
+     Turn it off in the Extensions app, or both will react.";
+
 pub fn clipboard_indicator_is_on() -> bool {
     const SHELL: &str = "org.gnome.shell";
     is_installed(SHELL) && {

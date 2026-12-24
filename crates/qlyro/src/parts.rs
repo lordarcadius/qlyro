@@ -2,7 +2,7 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use qlyro_core::{Scope, SearchOptions};
+use qlyro_core::{Scope, SearchOptions, Theme};
 
 pub fn label(text: &str, class: &str) -> gtk::Label {
     gtk::Label::builder()
@@ -35,6 +35,78 @@ pub fn toggle(tip: &str) -> gtk::ToggleButton {
         .focus_on_click(false)
         .valign(gtk::Align::Center)
         .build()
+}
+
+/// A line with a text at its start and something to use at its end.
+pub fn row(text: &impl IsA<gtk::Widget>, end: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let row = gtk::Box::builder().css_classes(["row"]).spacing(16).build();
+    text.set_hexpand(true);
+    text.set_valign(gtk::Align::Center);
+    end.set_valign(gtk::Align::Center);
+    row.append(text);
+    row.append(end);
+    row
+}
+
+pub fn switch(on: bool) -> gtk::Switch {
+    gtk::Switch::builder().active(on).build()
+}
+
+/// One of a few values, shown side by side.
+pub struct Choice<T> {
+    pub widget: gtk::Box,
+    buttons: Vec<(T, gtk::ToggleButton)>,
+}
+
+pub type ThemeChoice = Choice<Theme>;
+
+impl<T: Copy + PartialEq + 'static> Choice<T> {
+    /// `chosen` runs when the person clicks another value.
+    pub fn from(values: &[(T, &str)], chosen: impl Fn(T) + Clone + 'static) -> Self {
+        let widget = gtk::Box::builder().css_classes(["choice"]).build();
+        let mut group: Option<gtk::ToggleButton> = None;
+        let buttons = values.iter().map(|&(value, name)| {
+            let button = gtk::ToggleButton::with_label(name);
+            button.set_group(group.as_ref());
+            group.get_or_insert(button.clone());
+            let chosen = chosen.clone();
+            button.connect_clicked(move |_| chosen(value));
+            widget.append(&button);
+            (value, button)
+        });
+        Self {
+            buttons: buttons.collect(),
+            widget,
+        }
+    }
+
+    /// Without a value that fits, none is shown as chosen.
+    pub fn set(&self, value: T) {
+        for (own, button) in &self.buttons {
+            button.set_active(*own == value);
+        }
+    }
+}
+
+impl ThemeChoice {
+    pub fn new(chosen: impl Fn(Theme) + Clone + 'static) -> Self {
+        let themes = [
+            (Theme::System, "System"),
+            (Theme::Light, "Light"),
+            (Theme::Dark, "Dark"),
+        ];
+        let choice = Self::from(&themes, chosen);
+        choice.set(Theme::System);
+        choice
+    }
+
+    pub fn get(&self) -> Theme {
+        let active = |(_, button): &&(Theme, gtk::ToggleButton)| button.is_active();
+        self.buttons
+            .iter()
+            .find(active)
+            .map_or(Theme::System, |(theme, _)| *theme)
+    }
 }
 
 /// The search text with its two options, which show only next to a text.

@@ -2,13 +2,14 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use qlyro_core::{HISTORY_FILE, Item, Settings, data_folder};
+use qlyro_core::{HISTORY_FILE, Item, Scope, Settings, data_folder};
 
 use crate::bar::{self, Bar, Choice};
 use crate::notify::Notifier;
@@ -19,7 +20,10 @@ use crate::reader::Reader;
 use crate::rows::line;
 use crate::services::Services;
 use crate::setup;
+use crate::sidebar::Place;
 use crate::theme::Colours;
+use crate::transfer;
+use crate::window::Window;
 use crate::worker::Worker;
 use crate::writer::{Copied, Step, Writer};
 
@@ -34,10 +38,14 @@ const MAX_THUMBNAILS: usize = 500;
 
 pub struct App {
     gtk_app: gtk::Application,
+    /// The path of the history.
+    history: PathBuf,
     pub reader: Worker<Reader>,
     pub writer: Worker<Writer>,
     pub pictures: Worker<Pictures>,
     popup: OnceCell<Popup>,
+    /// Exists while the window is open.
+    window: RefCell<Option<Rc<Window>>>,
     notifier: OnceCell<Rc<Notifier>>,
     services: Services,
     monitor: OnceCell<gio::FileMonitor>,
@@ -51,6 +59,8 @@ pub struct App {
     /// When the newest item was copied. It starts high, because old copies are no news.
     newest: Cell<Option<i64>>,
     removed: RefCell<Removed>,
+    /// The number of the message that shows, or showed last.
+    said: Cell<u64>,
     /// The last shortcut that switches something, and when it came.
     pressed: Cell<Option<(&'static str, Instant)>>,
 }
@@ -80,7 +90,7 @@ pub fn set_up(gtk_app: &gtk::Application) {
         let app = app.get().expect("the app starts before its first command");
         let arguments = line.arguments();
         let command = arguments.get(1).map(|word| word.to_string_lossy());
-        app.obey(command.as_deref().unwrap_or("open"))
+        app.obey(command.as_deref().unwrap_or("window"))
     });
 }
 
@@ -88,16 +98,18 @@ impl App {
     fn start(gtk_app: &gtk::Application) -> Result<Rc<Self>> {
         let folder = data_folder().context("no folder for the history")?;
         let history = folder.join(HISTORY_FILE);
-        let (for_reader, for_pictures) = (history.clone(), history);
+        let (for_reader, for_pictures) = (history.clone(), history.clone());
         let for_writer = folder.clone();
         let (choices, chosen) = async_channel::unbounded();
         let bus = gtk_app.dbus_connection().context("no message bus")?;
         let app = Rc::new(Self {
             gtk_app: gtk_app.clone(),
+            history: history.clone(),
             reader: Worker::start("reader", move || Reader::open(&for_reader))?,
             writer: Worker::start("writer", move || Writer::open(for_writer))?,
             pictures: Worker::start("pictures", move || Pictures::open(&for_pictures))?,
             popup: OnceCell::new(),
+            window: RefCell::default(),
             notifier: OnceCell::new(),
             services: Services::new(bus.clone()),
             monitor: OnceCell::new(),
@@ -108,6 +120,7 @@ impl App {
             version: Cell::new(0),
             newest: Cell::new(Some(i64::MAX)),
             removed: RefCell::default(),
+            said: Cell::default(),
             pressed: Cell::new(None),
         });
         // The app stays when its windows are closed.
@@ -152,7 +165,8 @@ impl App {
         match command {
             "--background" => {}
             "open" => self.once_per_press("open", |app| app.open()),
-            "settings" => setup::open(self, &self.gtk_app),
+            "window" => self.open_window(Place::Items(Scope::All)),
+            "settings" => self.open_window(Place::Settings),
             "next" => self.step(false),
             "previous" => self.step(true),
             "clear" => self.popup().ask_to_clear(true),
@@ -201,7 +215,7 @@ impl App {
             Choice::Copy(id) => self.copy(id, false),
             Choice::Private => self.toggle_private(true),
             Choice::Clear => self.popup().ask_to_clear(true),
-            Choice::Settings => setup::open(self, &self.gtk_app),
+            Choice::Settings => self.open_window(Place::Settings),
         }
     }
 
@@ -215,6 +229,39 @@ impl App {
                 setup::open(&app, &app.gtk_app);
             }
         });
+    }
+
+    /// Shows the window, or the setup until it is done.
+    fn open_window(self: &Rc<Self>, place: Place) {
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            if !app.setup_done.get() && !app.read_setup_done().await {
+                return setup::open(&app, &app.gtk_app);
+            }
+            let window = app.window();
+            let window = match window {
+                Some(window) if place == Place::Settings => {
+                    window.show_settings();
+                    window
+                }
+                Some(window) => window,
+                None => {
+                    let window = Window::new(&app.gtk_app, &app);
+                    app.window.replace(Some(window.clone()));
+                    window.go(place);
+                    window
+                }
+            };
+            window.present();
+        });
+    }
+
+    pub fn window(&self) -> Option<Rc<Window>> {
+        self.window.borrow().clone()
+    }
+
+    pub fn forget_window(&self) {
+        self.window.take();
     }
 
     async fn read_setup_done(&self) -> bool {
@@ -264,6 +311,9 @@ impl App {
                 && app.version.replace(version) != version
             {
                 app.popup().refresh();
+                if let Some(window) = app.window() {
+                    window.refresh();
+                }
                 app.refresh_bar().await;
             }
         });
@@ -309,7 +359,7 @@ impl App {
         let known = self.thumbnails.borrow().get(&id).cloned();
         if let Some(thumbnail) = known {
             if let Some(thumbnail) = thumbnail {
-                self.popup().list().show_thumbnail(id, &thumbnail);
+                self.show_thumbnail(id, &thumbnail);
             }
             return;
         }
@@ -323,18 +373,116 @@ impl App {
             let Some(thumbnail) = thumbnail.await.flatten() else {
                 return;
             };
-            app.popup().list().show_thumbnail(id, &thumbnail);
+            app.show_thumbnail(id, &thumbnail);
             app.thumbnails.borrow_mut().insert(id, Some(thumbnail));
             app.refresh_bar().await;
         });
     }
 
+    fn show_thumbnail(&self, id: i64, thumbnail: &gdk::Texture) {
+        self.popup().list().show_thumbnail(id, thumbnail);
+        if let Some(window) = self.window() {
+            window.list().show_thumbnail(id, thumbnail);
+        }
+    }
+
     pub fn copy(self: &Rc<Self>, id: i64, plain: bool) {
         let app = self.clone();
         glib::spawn_future_local(async move {
-            let copied = app.writer.run(move |writer| writer.copy(id, plain)).await;
-            app.tell_if_not_copied(copied);
+            app.copy_now(id, plain).await;
         });
+    }
+
+    /// Returns whether the item is on the clipboard now, and tells the person if it is not.
+    pub async fn copy_now(&self, id: i64, plain: bool) -> bool {
+        let copied = self.writer.run(move |writer| writer.copy(id, plain)).await;
+        self.tell_if_not_copied(copied);
+        copied == Some(Copied::Yes)
+    }
+
+    /// Changes the settings, and lets the recorder know.
+    pub async fn change_settings(
+        self: &Rc<Self>,
+        change: impl FnOnce(&mut Settings) + Send + 'static,
+    ) -> bool {
+        let changed = self
+            .writer
+            .run(move |writer| writer.change_settings(change))
+            .await;
+        self.look_for_changes();
+        changed.is_some()
+    }
+
+    /// Returns what to tell the person.
+    pub async fn export(&self, path: PathBuf) -> String {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let done = format!("Exported to {name}.");
+        let history = self.history.clone();
+        match transfer::run(move || transfer::export(&history, &path)).await {
+            Ok(()) => done,
+            Err(problem) => format!("Not exported. {problem}"),
+        }
+    }
+
+    /// Asks before it raises limits that are too low for the new items.
+    pub async fn import(self: &Rc<Self>, path: PathBuf) -> String {
+        let history = self.history.clone();
+        let opened = transfer::run(move || transfer::open(&history, &path)).await;
+        let (export, higher) = match opened {
+            Ok(opened) => opened,
+            Err(problem) => return format!("Not imported. {problem}"),
+        };
+        if let Some(higher) = higher {
+            let detail = format!(
+                "Your limits are too low for them. They become {} items and {} MB.",
+                grouped(higher.max_items.into()),
+                grouped(higher.max_total_mb.into())
+            );
+            let title = format!("Import {} items?", grouped(export.items as i64));
+            let agreed = match self.window() {
+                Some(window) => {
+                    window
+                        .ask(&title, &detail, "Raise limits and import", false)
+                        .await
+                }
+                None => false,
+            };
+            if !agreed {
+                return "Not imported.".into();
+            }
+            let raise = move |settings: &mut Settings| {
+                settings.max_items = higher.max_items;
+                settings.max_total_mb = higher.max_total_mb;
+            };
+            if !self.change_settings(raise).await {
+                return "Not imported. The limits could not be raised.".into();
+            }
+        }
+        let all = export.items;
+        let history = self.history.clone();
+        let (progress, done) = async_channel::unbounded();
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            while let Ok(done) = done.recv().await {
+                let (done, all) = (grouped(done as i64), grouped(all as i64));
+                app.show_message(&format!("Imported {done} of {all} items"), false);
+            }
+        });
+        let import = move || transfer::import(&history, &export, &progress);
+        let result = transfer::run(import).await;
+        self.stop_saying();
+        self.look_for_changes();
+        match result {
+            Ok(new) => match (new, all - new) {
+                (new, 0) => format!("Imported {} items.", grouped(new as i64)),
+                (new, known) => format!(
+                    "Imported {} items. {} were there already.",
+                    grouped(new as i64),
+                    grouped(known as i64)
+                ),
+            },
+            Err(problem) => format!("The import stopped. {problem}"),
+        }
     }
 
     fn tell_if_not_copied(&self, copied: Option<Copied>) {
@@ -371,11 +519,9 @@ impl App {
         let app = self.clone();
         glib::spawn_future_local(async move {
             let private = app.writer.run(|writer| {
-                let mut settings = writer.store.settings()?;
-                settings.private = !settings.private;
-                writer.store.save_settings(&settings)?;
-                Ok(settings.private)
+                writer.change_settings(|settings| settings.private = !settings.private)
             });
+            let private = async { private.await.map(|settings| settings.private) };
             let private = private.await;
             app.look_for_changes();
             if !tell {
@@ -420,7 +566,7 @@ impl App {
                 Removed { items: 1, .. } => "Item deleted".into(),
                 Removed { items, .. } => format!("{items} items deleted"),
             };
-            app.popup().say(&text, true);
+            app.show_message(&text, true);
             app.wait_for_undo();
         });
     }
@@ -437,7 +583,7 @@ impl App {
             };
             app.look_for_changes();
             app.removed.borrow_mut().cleared = true;
-            app.popup().say("History cleared", true);
+            app.show_message("History cleared", true);
             if tell {
                 let text = match kept {
                     0 => String::new(),
@@ -484,16 +630,35 @@ impl App {
         if removed.cleared {
             self.notifier().close();
         }
-        self.popup().stop_saying();
+        self.stop_saying();
     }
 
-    fn say(self: &Rc<Self>, text: &str) {
-        self.popup().say(text, false);
+    /// Shows a message for a moment.
+    pub fn say(self: &Rc<Self>, text: &str) {
+        let number = self.show_message(text, false);
         let app = self.clone();
         glib::timeout_add_local_once(MESSAGE_TIME, move || {
-            if app.removed.borrow().timer.is_none() {
-                app.popup().stop_saying();
+            if app.said.get() == number {
+                app.stop_saying();
             }
         });
+    }
+
+    /// Returns the number of this message.
+    fn show_message(&self, text: &str, undo: bool) -> u64 {
+        self.popup().say(text, undo);
+        if let Some(window) = self.window() {
+            window.say(text, undo);
+        }
+        let number = self.said.get() + 1;
+        self.said.set(number);
+        number
+    }
+
+    fn stop_saying(&self) {
+        self.popup().stop_saying();
+        if let Some(window) = self.window() {
+            window.stop_saying();
+        }
     }
 }

@@ -12,6 +12,7 @@ gtk = { package = "gtk4", version = "0.11.5", features = ["gnome_42"] }
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
 qlyro-core = { path = "../qlyro-core" }
+qlyro-windows = { path = "../qlyro-windows" }
 
 [dev-dependencies]
 tempfile = "3.27.0"

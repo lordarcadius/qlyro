@@ -6,18 +6,24 @@ use gtk::prelude::*;
 
 mod app;
 mod bar;
+mod keys;
 mod list;
 mod notify;
 mod parts;
 mod picture;
 mod popup;
 mod preview;
+mod programs;
 mod reader;
 mod rows;
 mod services;
+mod settings;
 mod setup;
 mod shortcuts;
+mod sidebar;
 mod theme;
+mod transfer;
+mod window;
 mod worker;
 mod writer;
 

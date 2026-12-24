@@ -4,7 +4,9 @@ window.popup {
 }
 .panel, .panel text, .panel button, .panel label, .panel image, .panel listview, .panel listview > row,
 .panel scrolledwindow, .panel textview, .panel textview text, .setup button, .setup label, .setup switch,
-.setup switch > slider, .setup switch > image {
+.setup switch > slider, .setup switch > image, .main text, .main button, .main label, .main image, .main listview,
+.main listview > row, .main scrolledwindow, .main textview, .main textview text, .main popover, .main popover > contents,
+.main checkbutton, .main check {
     all: unset;
 }
 .panel {
@@ -14,7 +16,7 @@ window.popup {
     border-radius: 18px;
     box-shadow: 0 0 0 1px @q_edge, 0 14px 36px rgba(8, 14, 18, 0.36);
 }
-.panel button:focus-visible {
+.panel button:focus-visible, .main button:focus-visible, .main checkbutton:focus-visible {
     box-shadow: inset 0 0 0 2px @q_accent;
 }
 
@@ -57,7 +59,7 @@ window.popup {
     font-size: 13px;
 }
 
-.panel listview {
+.panel listview, .main listview {
     padding: 4px 12px 8px;
 }
 .heading {
@@ -121,17 +123,17 @@ row:selected .item {
     margin: 0 12px 0 50px;
     background: @q_line;
 }
-.body.first .rule, row:selected .rule, row:selected + row .rule {
+.body.first .rule, .main row:first-child .rule, row:selected .rule, row:selected + row .rule {
     background: none;
 }
 
-.panel scrollbar {
+.panel scrollbar, .main scrollbar {
     all: unset;
 }
-.panel scrollbar trough, .panel scrollbar range {
+.panel scrollbar trough, .panel scrollbar range, .main scrollbar trough, .main scrollbar range {
     all: unset;
 }
-.panel scrollbar slider {
+.panel scrollbar slider, .main scrollbar slider {
     all: unset;
     min-width: 6px;
     min-height: 32px;
@@ -341,4 +343,210 @@ window.window {
 }
 .setup button.done:disabled {
     background: @q_track;
+}
+
+.main {
+    color: @q_ink;
+    font-size: 15px;
+}
+.sidebar {
+    min-width: 164px;
+    padding: 12px;
+    background: @q_block;
+}
+.sidebar .place {
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    color: @q_dim;
+}
+.sidebar .place:hover {
+    color: @q_ink;
+}
+.sidebar .place:checked {
+    background: @q_pick;
+    color: @q_ink;
+    font-weight: 500;
+}
+.sidebar .tags {
+    margin-top: 14px;
+    padding-left: 12px;
+    color: @q_dim;
+    font-size: 13px;
+    font-weight: 500;
+}
+.sidebar button:not(.place) {
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 10px;
+    color: @q_dim;
+}
+.sidebar button:not(.place):hover {
+    color: @q_ink;
+}
+.items {
+    border-right: 1px solid @q_line;
+}
+.items:disabled, .sidebar:disabled {
+    opacity: 0.45;
+}
+.items .search {
+    min-height: 56px;
+    padding: 0 8px 0 18px;
+}
+.items .search text {
+    font-size: 16px;
+}
+.main .heading {
+    padding: 0 8px;
+}
+.item > .mark {
+    padding: 0 8px 0 0;
+    color: @q_pin;
+}
+.empty {
+    padding: 0 28px;
+}
+.actions {
+    min-height: 56px;
+    padding: 0 12px 0 18px;
+    border-bottom: 1px solid @q_line;
+}
+.actions button {
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+    color: @q_dim;
+}
+.actions button:hover {
+    color: @q_ink;
+}
+.actions button:disabled {
+    opacity: 0.4;
+}
+.actions button.pinned {
+    color: @q_pin;
+}
+.actions button.main-action {
+    min-height: 34px;
+    padding: 0 18px;
+    border-radius: 17px;
+    background: @q_accent;
+    color: @q_panel;
+    font-weight: 600;
+}
+.actions button.main-action:focus-visible, .question button.good:focus {
+    box-shadow: 0 0 0 2px @q_panel, 0 0 0 4px @q_accent;
+}
+.main .preview textview {
+    padding: 14px 20px;
+    font-size: 15px;
+}
+.main textview text > selection, .main text > selection {
+    background: @q_pick;
+    color: @q_ink;
+}
+.main textview {
+    caret-color: @q_accent;
+}
+.main picture {
+    margin: 16px;
+}
+.question button.good {
+    background: @q_accent;
+    color: @q_panel;
+}
+
+.main popover > contents {
+    margin: 6px 10px 14px;
+    padding: 8px;
+    border-radius: 12px;
+    background: @q_panel;
+    color: @q_ink;
+    box-shadow: 0 0 0 1px @q_edge, 0 6px 18px rgba(8, 14, 18, 0.30);
+}
+.names {
+    min-width: 200px;
+}
+.names > text {
+    min-height: 38px;
+    margin-top: 2px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: @q_block;
+    caret-color: @q_accent;
+}
+.names > text > placeholder {
+    color: @q_dim;
+}
+.names button, .names checkbutton {
+    min-height: 38px;
+    padding: 0 10px;
+    border-radius: 8px;
+}
+.names button:hover, .names checkbutton:hover {
+    background: @q_block;
+}
+.names checkbutton label {
+    padding-left: 10px;
+}
+.names check {
+    min-width: 16px;
+    min-height: 16px;
+    border-radius: 5px;
+    border: 1px solid @q_track;
+    color: @q_panel;
+}
+.names check:checked {
+    border-color: @q_accent;
+    background: @q_accent;
+    -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+    -gtk-icon-size: 14px;
+}
+.names .note {
+    padding: 8px 10px;
+    color: @q_dim;
+    font-size: 13px;
+}
+
+.settings {
+    min-width: 560px;
+    padding: 8px 24px 32px;
+}
+.settings > .group {
+    padding: 26px 0 6px;
+    font-size: 18px;
+    font-weight: 600;
+}
+.settings > .row > button {
+    min-height: 38px;
+    padding: 0 16px;
+    background: @q_block;
+}
+.settings .number {
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: @q_block;
+}
+.settings .number text {
+    caret-color: @q_accent;
+}
+.settings .number:focus-within {
+    box-shadow: inset 0 0 0 2px @q_accent;
+}
+.settings .number .unit {
+    color: @q_dim;
+    font-size: 13px;
+}
+.settings > .note {
+    padding-top: 10px;
+}
+.settings .ignored {
+    min-height: 44px;
+    padding-left: 14px;
+}
+.settings .ignored button {
+    min-height: 34px;
+    color: @q_dim;
 }

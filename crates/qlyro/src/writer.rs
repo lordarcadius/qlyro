@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use qlyro_core::{HISTORY_FILE, Item, RECORDER_SOCKET, Store};
+use qlyro_core::{HISTORY_FILE, Item, RECORDER_SOCKET, SETTINGS_CHANGED, Settings, Store};
 
 /// A large picture takes the recorder a moment to read.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -40,6 +40,18 @@ impl Writer {
         let mut store = Store::open(&folder.join(HISTORY_FILE))?;
         store.purge_removed()?;
         Ok(Self { store, folder })
+    }
+
+    /// Returns the settings after the change. Items over lower limits go at once.
+    pub fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) -> Result<Settings> {
+        let mut settings = self.store.settings()?;
+        change(&mut settings);
+        self.store.save_settings(&settings)?;
+        // Without the recorder there is nobody to tell.
+        if let Ok(mut recorder) = UnixStream::connect(self.folder.join(RECORDER_SOCKET)) {
+            recorder.write_all(format!("{SETTINGS_CHANGED}\n").as_bytes())?;
+        }
+        Ok(settings)
     }
 
     pub fn copy(&self, id: i64, plain: bool) -> Result<Copied> {
