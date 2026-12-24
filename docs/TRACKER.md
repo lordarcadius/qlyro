@@ -13,7 +13,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
     - Memory on X11 after a search is 115 to 122 MB. The target of 100 MB is for the idle app, which takes 53 MB.
     - Searching inside a tag with 50,000 items takes 17 to 34 ms, over the target of 16 ms.
 - Stage 4, X11: done, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
-- Stage 4, Wayland: built and tested in the virtual machine, with real logins and real apps. The Kronos check is still to come. Vipul approved the helper on 2026-12-24.
+- Stage 4, Wayland: done, in the virtual machine with real logins and real apps. Vipul approved the helper on 2026-12-24. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
 - Stage 5: done as far as it goes without this PC. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
   - Open, for Vipul to do: install it on this PC, log in once with Wayland, and use it daily.
 
@@ -68,7 +68,7 @@ The names are the checks of `tools/session/check_window.py`, which uses the wind
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 27 | Auto-paste, with the right shortcut in terminals | testing | pass | pass | `tools/session/check_paste.py` on X11 and `tools/package/check_paste.py` on Wayland, both with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer and with other layouts. `finds_the_key_in_the_layout_in_use`, `knows_if_the_usual_key_types_v`, `knows_two_commands`, `obeys_only_the_person_at_the_screen`, `on_wayland_it_answers_once_gnome_took_a_picked_item_over` |
+| 27 | Auto-paste, with the right shortcut in terminals | done | pass | pass | `tools/session/check_paste.py` on X11 and `tools/package/check_paste.py` on Wayland, both with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer and with other layouts. `finds_the_key_in_the_layout_in_use`, `knows_if_the_usual_key_types_v`, `knows_two_commands`, `obeys_only_the_person_at_the_screen`, `on_wayland_it_answers_once_gnome_took_a_picked_item_over` |
 
 On Wayland, each of these runs of 100 pastes, with two items in turn, arrived in full: gedit and GNOME Terminal, both from the popup and the bar menu, and an app that does not name itself, from the popup. On a machine with twice as much work as processors, 80 of 80 arrived in GNOME Terminal.
 
