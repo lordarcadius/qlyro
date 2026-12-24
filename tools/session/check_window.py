@@ -29,6 +29,10 @@ def key(_, event):
     Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(sys.argv[1], -1)
 window = Gtk.Window(title="Vault"); window.connect("key-press-event", key); window.show_all(); window.present(); Gtk.main()
 """
+OTHER_APP = """
+import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk
+window = Gtk.Window(title="Other"); window.maximize(); window.show_all(); window.present(); Gtk.main()
+"""
 
 
 class Check(AppCheck):
@@ -151,6 +155,14 @@ class Check(AppCheck):
         self.press("ctrl+z")
         self.report("Delete removes an item, and Ctrl Z brings it back",
                     gone and self.becomes(lambda: self.items()[1][0] == "a copy while it is open"))
+        self.newest_is("a copy while it is open")
+        self.press("delete")
+        gone = self.becomes(lambda: "a copy while it is open" not in self.items()[1])
+        self.press("enter")
+        copied = self.becomes(lambda: "Copied" in [control["name"] for control in self.controls.all()])
+        self.press("ctrl+z")
+        self.report("Ctrl Z brings it back also after another message",
+                    gone and copied and self.becomes(lambda: self.items()[1][0] == "a copy while it is open"))
         self.search("friday")
         self.press("ctrl+p")
         self.becomes(lambda: self.items()[0] == ["budget for friday"])
@@ -342,8 +354,22 @@ class Check(AppCheck):
         self.report("the next copy removes none of them", self.everything(newest) == before)
 
     def settings(self):
+        opens = lambda: self.becomes(lambda: self.focused() == "Start when I log in")
+        self.press("esc", "esc")
+        closed = self.becomes(lambda: not self.is_open_now())
+        # Settings is the last line of the menu, and the arrow keys stop there.
+        self.choose_in_bar(30)
+        self.report("Settings in the bar menu opens the page for the keyboard", closed and opens())
+        self.use("All")
+        other = self.session.run("/usr/bin/python3", "-c", OTHER_APP)
+        behind = self.becomes(lambda: not self.is_open_now())
+        self.choose_in_bar(30)
+        self.report("it brings the window to the front from behind another app", behind and opens())
+        self.session.stop(other)
+        # GNOME centres a window that opens while no other one is there.
+        self.press("ctrl+f", "esc")
+        self.becomes(lambda: not self.is_open_now())
         self.show("settings")
-        self.report("the page opens for the keyboard", self.focused() == "Start when I log in")
         self.press("space")
         off = self.becomes(lambda: self.session.enabled == set())
         self.press("space")
@@ -496,6 +522,12 @@ class Check(AppCheck):
         self.start("--background")
         time.sleep(1)
 
+    def no_complaints(self):
+        with open(self.session.path("app.log"), errors="replace") as file:
+            complaints = re.findall(r".*(?:WARNING|CRITICAL|ERROR|Bail out|panicked).*", file.read())
+        self.report("the app has no complaints", not complaints)
+        print(*complaints[:5], sep="\n")
+
     def looks(self):
         """Light and dark, with pictures of both for a person to look at."""
         folder = os.path.join(HERE, "../../target/check")
@@ -509,14 +541,11 @@ class Check(AppCheck):
             name = f"window {self.session.kind} {scheme}.png".replace(" ", "-")
             self.session.screenshot(os.path.realpath(os.path.join(folder, name)))
         self.report("the window follows the desktop's light and dark style", colours == [DARK, LIGHT])
-        with open(self.session.path("app.log"), errors="replace") as file:
-            warnings = re.findall(r".*(?:WARNING|CRITICAL).*", file.read())
-        self.report("GTK has no complaints", not warnings)
-        print(*warnings[:5], sep="\n")
 
     def run(self):
         for part in (self.setup, self.history, self.tags, self.editing, self.settings, self.takes_effect, self.limits,
-                     self.shortcuts, self.ignored_apps, self.without_watcher, self.looks, self.transfer):
+                     self.shortcuts, self.ignored_apps, self.without_watcher, self.looks, self.transfer,
+                     self.no_complaints):
             part()
 
 

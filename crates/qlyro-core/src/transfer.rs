@@ -84,8 +84,7 @@ fn damaged(_: rusqlite::Error) -> TransferError {
 }
 
 impl Store {
-    /// Writes all items with their tags to a new file that only this person can read.
-    /// Settings and items whose removal can still be undone stay out.
+    /// Writes all items and tags, but no settings and no removed items, to a new private file.
     pub fn export(&self, path: &Path) -> Result<()> {
         let mut name = path.file_name().unwrap_or_default().to_os_string();
         name.push(".part");
@@ -217,8 +216,7 @@ impl Export {
         Ok(export)
     }
 
-    /// The settings with higher limits, if the current ones have no room for the new items. They
-    /// leave some more room, so that the next copy does not remove the oldest item.
+    /// Limits with room for the new items and the next copies, if the current ones are too low.
     pub fn higher_limits(&self, store: &Store) -> Result<Option<Settings>> {
         let (mut count, mut bytes) = store.counted()?;
         self.each(|item| {

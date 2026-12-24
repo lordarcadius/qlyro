@@ -75,6 +75,17 @@ struct Removed {
     timer: Option<glib::SourceId>,
 }
 
+impl Removed {
+    fn message(&self) -> Option<String> {
+        match self {
+            Removed { cleared: true, .. } => Some("History cleared".into()),
+            Removed { items: 0, .. } => None,
+            Removed { items: 1, .. } => Some("Item deleted".into()),
+            Removed { items, .. } => Some(format!("{items} items deleted")),
+        }
+    }
+}
+
 pub fn set_up(gtk_app: &gtk::Application) {
     let app: Rc<OnceCell<Rc<App>>> = Rc::default();
     gtk_app.connect_startup(glib::clone!(
@@ -492,7 +503,7 @@ impl App {
         });
         let import = move || transfer::import(&history, &export, &progress);
         let result = transfer::run(import).await;
-        self.stop_saying();
+        self.show_removed();
         self.look_for_changes();
         match result {
             Ok(new) => match (new, all - new) {
@@ -583,12 +594,7 @@ impl App {
             }
             app.look_for_changes();
             app.removed.borrow_mut().items += 1;
-            let text = match &*app.removed.borrow() {
-                Removed { cleared: true, .. } => "History cleared".into(),
-                Removed { items: 1, .. } => "Item deleted".into(),
-                Removed { items, .. } => format!("{items} items deleted"),
-            };
-            app.show_message(&text, true);
+            app.show_removed();
             app.wait_for_undo();
         });
     }
@@ -605,7 +611,7 @@ impl App {
             };
             app.look_for_changes();
             app.removed.borrow_mut().cleared = true;
-            app.show_message("History cleared", true);
+            app.show_removed();
             if tell {
                 let text = match kept {
                     0 => String::new(),
@@ -634,6 +640,10 @@ impl App {
         }
     }
 
+    pub fn can_undo(&self) -> bool {
+        self.removed.borrow().message().is_some()
+    }
+
     pub fn undo(self: &Rc<Self>) {
         self.end_undo();
         let app = self.clone();
@@ -652,7 +662,7 @@ impl App {
         if removed.cleared {
             self.notifier().close();
         }
-        self.stop_saying();
+        self.show_removed();
     }
 
     /// Shows a message for a moment.
@@ -661,7 +671,7 @@ impl App {
         let app = self.clone();
         glib::timeout_add_local_once(MESSAGE_TIME, move || {
             if app.said.get() == number {
-                app.stop_saying();
+                app.show_removed();
             }
         });
     }
@@ -677,7 +687,12 @@ impl App {
         number
     }
 
-    fn stop_saying(&self) {
+    /// Shows what can be undone, or no message at all.
+    fn show_removed(&self) {
+        if let Some(text) = self.removed.borrow().message() {
+            self.show_message(&text, true);
+            return;
+        }
         self.popup().stop_saying();
         if let Some(window) = self.window() {
             window.stop_saying();

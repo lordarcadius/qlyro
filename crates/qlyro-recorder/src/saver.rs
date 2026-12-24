@@ -55,9 +55,10 @@ pub enum Loaded {
     },
 }
 
-/// Does all disk work on its own thread, because it can stall longer than the time between copies.
-/// Jobs go through one more thread first, which names the program behind each copy. That reads from
-/// another process, which can stall too.
+/// Does everything that can stall longer than the time between copies, on two threads:
+///
+/// - the first asks other processes for the program behind each copy
+/// - the second does all disk work
 pub struct Saver {
     pub jobs: Sender<Job>,
     pub results: Receiver<Loaded>,

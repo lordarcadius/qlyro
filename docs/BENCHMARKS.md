@@ -10,14 +10,16 @@ Window, in hidden sessions, from the key press to the new text on the right side
 | Step | X11 | Wayland |
 |---|---|---|
 | Open the window | 60 to 80 ms | 55 to 160 ms |
-| The list is there with the first item | at most 0.56 s | at most 0.31 s |
+| The list is there with the first item | 0.37 to 0.56 s | 0.26 to 0.31 s |
+| The same with 6 items | 0.21 to 0.26 s | 0.15 to 0.20 s |
 | Arrow keys and Page Down | 18 to 27 ms | 19 to 29 ms |
 | Jump to the oldest item | 0.22 s | 0.06 s |
 
-- The second line includes the time that the test itself needs to read the window, about 0.1 to 0.2 seconds.
+- The second and third line include the time that the test itself needs to read the window.
 - A new copy while the window is open costs about 0.2 s of processor time on X11 and 0.14 s on Wayland. While it is closed: 20 to 60 ms.
 - 12 seconds after the last key, the open window uses no processor time.
-- App memory without its share of common libraries (PSS): 53 MB on X11 and 39 MB on Wayland after the start, 83 MB and 64 MB with the window open. After a search and new copies it is 115 to 122 MB and 98 MB, of which about 40 MB is the history file, which the system can take back.
+- App memory without its share of common libraries (PSS): 53 MB on X11 and 39 MB on Wayland after the start, 83 MB and 64 MB with the window open. The target of under 100 MB while idle holds there.
+- **Over 100 MB after use on X11:** after a search and new copies it is 115 to 122 MB, and 98 MB on Wayland. About 40 MB of that is the history file, which the system can take back.
 - Recorder: 5 MB (PSS). No measurable CPU in 5 seconds.
 - Popup: opens in 42 ms on X11 (at most 48, first time 81) and 32 ms on Wayland (at most 46, first time 48).
 

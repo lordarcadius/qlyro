@@ -1,5 +1,4 @@
-//! The page with all settings. Each change applies at once, except a limit, which waits for Enter
-//! or for the field to lose the focus.
+//! The page with all settings. A change applies at once, but a limit waits for the end of typing.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -503,8 +502,7 @@ impl SettingsPage {
     }
 }
 
-/// Leaves a switch alone that is right already, because setting it stops a click that GTK is still
-/// animating.
+/// Setting a switch stops a click that GTK still animates, so one that is right stays alone.
 fn turn(switch: &gtk::Switch, on: bool) {
     if switch.is_active() != on {
         switch.set_active(on);

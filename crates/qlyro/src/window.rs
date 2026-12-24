@@ -232,8 +232,7 @@ impl Window {
         window
     }
 
-    /// Brings the window to the front. GNOME refuses that on Wayland for a choice in the bar menu,
-    /// but a window that appears anew always comes to the front.
+    /// On Wayland, GNOME brings only a window that appears anew to the front from the bar menu.
     pub fn present(&self) {
         if crate::on_wayland() && self.window.is_visible() && !self.window.is_active() {
             self.window.set_visible(false);
@@ -323,6 +322,10 @@ impl Window {
                 }
             }
         });
+    }
+
+    fn can_undo(&self) -> bool {
+        self.app.upgrade().is_some_and(|app| app.can_undo())
     }
 
     fn with_app(&self, act: impl FnOnce(&Rc<App>)) {
@@ -799,7 +802,7 @@ impl Window {
             self.search.text.grab_focus();
             return stop;
         }
-        if key == gdk::Key::z && ctrl && self.message.offers_undo() {
+        if key == gdk::Key::z && ctrl && self.can_undo() {
             self.with_app(App::undo);
             return stop;
         }

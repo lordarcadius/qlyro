@@ -5,10 +5,11 @@ Each settled choice and the reason for it. Dates are when it was decided.
 ## 2026-12-24: Stage 3, full app
 - **Tagged items are kept like pinned ones.** They do not count for the limits, and no kind of clear removes them until the tag goes.
 - **Opening the app shows the window, and the shortcut and the bar show the popup.** The desktop file starts `qlyro` without a word after it.
-- **The window's list holds no object for each item.** It knows only how many rows there are, and reads the items that come into view. So 100,000 items open as fast as a few.
+- **The window's list holds no object for each item.** It knows only how many rows there are, and reads the items that come into view. The window appears as fast with 100,000 items as with 6, and its first item 0.1 to 0.2 seconds later.
 - **An edited item becomes plain text.** Its formats no longer fit to the new text. It keeps its place, pin and tags. If it is on the clipboard, the new text goes there.
-- **An export is a small database file with a fingerprint of its content.** Any damage is noticed before the import changes something. It holds no settings and no removed items, and only its owner can read the file.
+- **An export is a small database file with a fingerprint of its content.** Damage to the content is noticed before the import changes something. Damage in unused space of the file is not, and does no harm. It holds no settings and no removed items, and only its owner can read the file.
 - **An import skips what is there already,** and adds in batches of 200 items or 16 MB, so the recorder can save copies meanwhile.
+- **Undo stays possible for its 10 seconds, whatever else happens.** Another message, such as "Copied", hides it only for a moment.
 - **A limit or an import never removes items without a question.** An import over the limits offers to raise them, with a quarter of room above, so that the next copy does not remove the oldest item.
 - **An ignored app is known by its program, not by its window.** On X11 the owner of the clipboard names its process. On Wayland the active window counts, through the accessibility service and XWayland.
 - **A copy is judged on a thread of its own.** Asking other programs can take long, and the clipboard thread never waits.

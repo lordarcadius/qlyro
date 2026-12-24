@@ -282,6 +282,10 @@ impl Popup {
         });
     }
 
+    fn can_undo(&self) -> bool {
+        self.app.upgrade().is_some_and(|app| app.can_undo())
+    }
+
     fn with_app(&self, act: impl FnOnce(&Rc<App>)) {
         if let Some(app) = self.app.upgrade() {
             act(&app);
@@ -542,7 +546,7 @@ impl Popup {
                     self.pin(entry.id);
                 }
             }
-            gdk::Key::z if ctrl && self.message.offers_undo() => {
+            gdk::Key::z if ctrl && self.can_undo() => {
                 self.with_app(App::undo);
             }
             _ => return proceed,

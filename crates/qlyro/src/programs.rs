@@ -6,8 +6,7 @@ use gtk::prelude::*;
 use qlyro_core::IgnoredApp;
 use qlyro_windows::{OpenApp, Windows, short_name};
 
-/// The apps that have a window now, in the order of their names. Takes a moment, because it asks
-/// other programs and reads the installed apps.
+/// The apps that have a window now, by name. Slow, because it asks other programs.
 pub fn open() -> Result<Vec<IgnoredApp>> {
     let installed: Vec<Installed> = gio::AppInfo::all().iter().map(Installed::new).collect();
     let own = std::env::current_exe().unwrap_or_default();

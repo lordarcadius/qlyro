@@ -63,8 +63,7 @@ pub struct List {
 }
 
 glib::wrapper! {
-    /// A model that knows only how many rows there are. Each line looks its row up by its place,
-    /// so a very long history needs no object for each item.
+    /// Knows only how many rows there are, so a very long history needs no object for each item.
     pub struct Places(ObjectSubclass<imp::Places>) @implements gio::ListModel;
 }
 
@@ -336,12 +335,18 @@ fn nearest_item(rows: &[Row], place: usize) -> Option<usize> {
         .or_else(|| (0..place).rev().find(is_item))
 }
 
-/// Where the lists differ, from the start to the end: a place in the new list, how many rows go
-/// there and how many come.
+/// A place in the new list, how many rows go there and how many come.
+type Change = (usize, usize, usize);
+
+/// Finds the changes from the start to the end.
+///
 /// - A long history has one order, so each place is found. A full one changes at both ends at once.
 /// - Other lists give one place, with all rows between the first and the last change.
-fn differences(old: &[Row], new: &[Row]) -> Vec<(usize, usize, usize)> {
-    let is_long = |rows: &[Row]| rows.is_sorted_by(|one, next| one.copied() > next.copied());
+fn differences(old: &[Row], new: &[Row]) -> Vec<Change> {
+    let is_long = |rows: &[Row]| {
+        rows.is_sorted_by(|one, next| one.copied() > next.copied())
+            && rows.last().is_none_or(|row| row.copied().is_some())
+    };
     if is_long(old) && is_long(new) {
         let changes = ordered_differences(old, new);
         if changes.len() <= MAX_CHANGES {
@@ -353,7 +358,7 @@ fn differences(old: &[Row], new: &[Row]) -> Vec<(usize, usize, usize)> {
     Vec::from_iter(is_change.then_some((start, removed, added)))
 }
 
-fn ordered_differences(old: &[Row], new: &[Row]) -> Vec<(usize, usize, usize)> {
+fn ordered_differences(old: &[Row], new: &[Row]) -> Vec<Change> {
     let mut changes = Vec::new();
     let (mut from, mut to) = (0, 0);
     let mut change = (0, 0, 0);
@@ -378,8 +383,7 @@ fn ordered_differences(old: &[Row], new: &[Row]) -> Vec<(usize, usize, usize)> {
     changes
 }
 
-/// Where two lists start to differ, how many rows go and how many come.
-fn difference(old: &[Row], new: &[Row]) -> (usize, usize, usize) {
+fn difference(old: &[Row], new: &[Row]) -> Change {
     let same = |pairs: &mut dyn Iterator<Item = (&Row, &Row)>| {
         pairs.take_while(|(old, new)| old.is_same(new)).count()
     };
@@ -707,7 +711,7 @@ mod tests {
     fn finds_every_change_of_a_long_history() {
         let rows = |ids: &[i64]| ids.iter().map(|&id| item(id)).collect::<Vec<Row>>();
         let old = rows(&[9, 8, 6, 5, 3]);
-        let cases: [(&[i64], &[(usize, usize, usize)]); 7] = [
+        let cases: [(&[i64], &[Change]); 7] = [
             (&[9, 8, 6, 5, 3], &[]),
             (&[10, 9, 8, 6, 5], &[(0, 0, 1), (5, 1, 0)]),
             (&[9, 7, 6, 4, 3], &[(1, 1, 1), (3, 1, 1)]),
@@ -724,6 +728,7 @@ mod tests {
         let odd: Vec<Row> = odd.map(|id| item(id * 2 + 1)).collect();
         assert_eq!(differences(&Vec::from_iter(even), &odd), [(0, 60, 60)]);
         assert_eq!(differences(&[item(1), item(2)], &[item(2)]), [(0, 1, 0)]);
+        assert_eq!(differences(&[heading("a")], &[heading("b")]), [(0, 1, 1)]);
     }
 
     #[test]

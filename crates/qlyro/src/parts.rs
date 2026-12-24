@@ -21,8 +21,7 @@ pub fn button(text: &str, tip: &str) -> gtk::Button {
         .build()
 }
 
-/// Makes a widget with a name for screen readers, which the widget does not show itself.
-/// The Rust binding for GTK 4.6 cannot set that name, but a UI description can.
+/// Sets the name for screen readers with a UI description, as the Rust binding for GTK 4.6 cannot.
 pub fn named<T: IsA<glib::Object>>(name: &str) -> T {
     let (class, name) = (T::static_type().name(), glib::markup_escape_text(name));
     let description = format!(
@@ -225,10 +224,6 @@ impl Message {
 
     pub fn hide(&self) {
         self.widget.set_visible(false);
-    }
-
-    pub fn offers_undo(&self) -> bool {
-        self.widget.is_visible() && self.undo.get_visible()
     }
 }
 
