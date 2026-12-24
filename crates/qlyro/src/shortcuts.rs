@@ -157,7 +157,7 @@ pub fn notification_keys_without(keys: &str) -> Vec<String> {
 }
 
 /// What to tell the person while the extension with the same usual shortcuts is on.
-pub const BOTH_REACT: &str = "The Clipboard Indicator extension is on and uses some of the same keys. \
+pub const BOTH_REACT: &str = "Clipboard Indicator is on and uses some of the same keys.\n\
      Turn it off in the Extensions app, or both will react.";
 
 pub fn clipboard_indicator_is_on() -> bool {

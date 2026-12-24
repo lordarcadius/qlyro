@@ -9,6 +9,9 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 - Stage 2: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
   - Open, for Vipul to accept or not: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
 - Stage 3: testing. All checks pass on X11 and Wayland, in hidden sessions. The Kronos check is next.
+  - Open, for Vipul to accept or not, both with 100,000 items. See `BENCHMARKS.md`.
+    - Memory on X11 after a search is 115 to 122 MB. The target of 100 MB is for the idle app, which takes 53 MB.
+    - Searching inside a tag with 50,000 items takes 17 to 34 ms, over the target of 16 ms.
 - Stage 4: to do.
 - Stage 5: to do.
 

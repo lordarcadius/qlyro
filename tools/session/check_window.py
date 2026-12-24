@@ -214,13 +214,14 @@ class Check(AppCheck):
             self.save(text)
         self.report("tagged items outlive a clear and the limits", cleared and self.becomes(
             lambda: sorted(self.items()[1]) == ["a shell command", "invoice for march", "two"]))
-        self.set(max_items=10000)
         self.show()
         self.use("Rename or delete this tag")
         self.go_to("Delete tag")
         self.press("space")
         asked = self.says("Delete the tag", "bills")
+        self.report("the question tells what a full history loses", self.says("The oldest item no longer fits"))
         self.press("esc")
+        self.set(max_items=10000)
         time.sleep(0.3)
         kept = self.tags_of("invoice for march") == ["bills"]
         self.use("Rename or delete this tag")
@@ -502,7 +503,11 @@ class Check(AppCheck):
         self.report("its copies are not saved from then on", copied and self.items() == before)
         self.session.stop(vault)
         self.show("settings")
-        self.use("Remove")
+        self.go_to("Remove")
+        self.save("copied meanwhile")
+        time.sleep(0.5)
+        self.report("a new copy leaves the focus where it is", self.focused() == "Remove")
+        self.press("space")
         self.report("an app can be taken off the list", self.becomes(lambda: self.stored("ignored") == ""))
 
     def without_watcher(self):

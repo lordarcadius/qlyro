@@ -11,7 +11,7 @@ use qlyro_core::{Item, Kind, Scope, Tag, now_micros};
 use crate::app::App;
 use crate::list::{Act, List, Mouse, Select};
 use crate::parts::{Message, Question, SearchField, button, icon_button, label};
-use crate::preview::Preview;
+use crate::preview::{Preview, grouped};
 use crate::reader::{Content, Listing};
 use crate::rows;
 use crate::settings::SettingsPage;
@@ -583,13 +583,28 @@ impl Window {
     }
 
     fn delete_tag(self: &Rc<Self>, tag: Tag) {
-        let window = self.clone();
+        let (Some(app), window) = (self.app.upgrade(), self.clone()) else {
+            return;
+        };
         glib::spawn_future_local(async move {
+            let without =
+                move |writer: &mut Writer| Ok(writer.store.over_limits_without_tag(tag.id)?);
+            let Some(over) = app.writer.run(without).await else {
+                return app.say("This did not work. Please try again.");
+            };
             let title = format!("Delete the tag “{}”?", tag.name);
-            let detail = match tag.items {
-                0 => "No item has it.".into(),
-                1 => "Its item stays in the history, but a clear can remove it then.".into(),
-                count => format!(
+            let detail = match (tag.items, over) {
+                (0, _) => "No item has it.".into(),
+                (_, 1) => "Its items count for your limits then. The oldest item no longer fits \
+                           and is removed, which cannot be undone."
+                    .into(),
+                (_, 2..) => format!(
+                    "Its items count for your limits then. The {} oldest items no longer fit \
+                     and are removed, which cannot be undone.",
+                    grouped(over)
+                ),
+                (1, _) => "Its item stays in the history, but a clear can remove it then.".into(),
+                (count, _) => format!(
                     "Its {count} items stay in the history, but a clear can remove them then."
                 ),
             };

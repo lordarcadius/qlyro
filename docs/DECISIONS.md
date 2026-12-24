@@ -6,6 +6,8 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **Tagged items are kept like pinned ones.** They do not count for the limits, and no kind of clear removes them until the tag goes.
 - **Opening the app shows the window, and the shortcut and the bar show the popup.** The desktop file starts `qlyro` without a word after it.
 - **The window's list holds no object for each item.** It knows only how many rows there are, and reads the items that come into view. The window appears as fast with 100,000 items as with 6, and its first item 0.1 to 0.2 seconds later.
+- **An item that loses its pin or last tag stays at its place, or goes to the top if the limits have no room there.** So a full history does not remove it at the next copy. Clipboard Indicator moves it to the top too.
+- **Deleting a tag tells first how many old items no longer fit into the limits,** because they are removed with it.
 - **An edited item becomes plain text.** Its formats no longer fit to the new text. It keeps its place, pin and tags. If it is on the clipboard, the new text goes there.
 - **An export is a small database file with a fingerprint of its content.** Damage to the content is noticed before the import changes something. Damage in unused space of the file is not, and does no harm. It holds no settings and no removed items, and only its owner can read the file.
 - **An import skips what is there already,** and adds in batches of 200 items or 16 MB, so the recorder can save copies meanwhile.
@@ -18,6 +20,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **On Wayland the open window appears anew when it is chosen in the bar menu.** GNOME raises an existing window only for a click that it knows about.
 - **Known limits:**
   - On Wayland, apps that neither the accessibility service nor XWayland names cannot be ignored. Chrome and VS Code are such apps when they run as Wayland apps. On X11 every app can be ignored.
+  - If the accessibility service does not answer, copies from ignored Wayland apps are saved. The settings page says so.
   - Tools such as `xclip` hand their copy to another process. On X11 the active app counts for them.
   - An ignored app that closes at once after its copy is not saved. Neither is any other app that does so within about 2 ms.
   - Keys that GNOME or another shortcut has already never reach the page for shortcuts, so they cannot be chosen there.

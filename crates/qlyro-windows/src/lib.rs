@@ -12,6 +12,7 @@ use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt as _, Window};
 use x11rb::rust_connection::RustConnection;
 
 use activity::Activity;
+pub use activity::knows_wayland_apps;
 use program::program_of;
 pub use program::short_name;
 

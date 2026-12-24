@@ -6,6 +6,13 @@ use gtk::prelude::*;
 use qlyro_core::IgnoredApp;
 use qlyro_windows::{OpenApp, Windows, short_name};
 
+/// Whether GNOME tells which Wayland app is active.
+pub fn are_known() -> bool {
+    qlyro_windows::knows_wayland_apps()
+        .inspect_err(|error| eprintln!("qlyro: cannot tell which app is active: {error:#}"))
+        .is_ok()
+}
+
 /// The apps that have a window now, by name. Slow, because it asks other programs.
 pub fn open() -> Result<Vec<IgnoredApp>> {
     let installed: Vec<Installed> = gio::AppInfo::all().iter().map(Installed::new).collect();

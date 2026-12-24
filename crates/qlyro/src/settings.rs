@@ -29,6 +29,9 @@ const MAX_LIMIT: u32 = 10_000_000;
 const LAYOUT_TIME: Duration = Duration::from_millis(50);
 const EXTENSION: &str = "qlyro";
 const LOGIN: &str = "Start when I log in";
+/// The longest line of a note decides the width of the page, so this one has a break.
+const UNKNOWN_APPS: &str = "GNOME's accessibility service does not answer.\n\
+                            Until it does, copies from ignored Wayland apps are saved.";
 
 type Get<T> = fn(&Settings) -> T;
 type Set<T> = fn(&mut Settings, T);
@@ -56,6 +59,7 @@ pub struct SettingsPage {
     limits: RefCell<Vec<Limit>>,
     keys: Vec<Rc<KeyPicker>>,
     ignored: gtk::Box,
+    unknown_apps: gtk::Label,
     /// How the last export or import ended.
     result: gtk::Label,
     settings: RefCell<Settings>,
@@ -99,6 +103,7 @@ impl SettingsPage {
             limits: RefCell::default(),
             keys: shortcuts.map(|one| KeyPicker::new(one, save)).collect(),
             ignored: gtk::Box::new(gtk::Orientation::Vertical, 0),
+            unknown_apps: label(UNKNOWN_APPS, "note"),
             result: label("", "note"),
             settings: RefCell::default(),
             showing: Cell::new(false),
@@ -196,6 +201,8 @@ impl SettingsPage {
             move |add| page.choose_app(add)
         ));
         self.add("Ignored apps", detail, &add);
+        self.unknown_apps.set_visible(false);
+        self.page.append(&self.unknown_apps);
         self.page.append(&self.ignored);
 
         self.heading("Data");
@@ -278,13 +285,14 @@ impl SettingsPage {
         self.limits.borrow_mut().push(Limit { field, get, set });
     }
 
-    pub fn focus(&self) {
+    pub fn focus(self: &Rc<Self>) {
+        self.warn_if_apps_are_unknown();
         self.login.grab_focus();
         self.widget.vadjustment().set_value(0.0);
     }
 
     pub fn show(self: &Rc<Self>, settings: &Settings) {
-        self.settings.replace(settings.clone());
+        let before = self.settings.replace(settings.clone());
         self.showing.set(true);
         self.theme.set(settings.theme);
         self.clear.set(settings.clear_every_minutes);
@@ -296,11 +304,15 @@ impl SettingsPage {
                 limit.show(settings);
             }
         }
-        while let Some(old) = self.ignored.first_child() {
-            self.ignored.remove(&old);
-        }
-        for app in &settings.ignored {
-            self.ignored.append(&self.ignored_row(app));
+        // New rows would take the focus from the old ones.
+        if settings.ignored != before.ignored {
+            while let Some(old) = self.ignored.first_child() {
+                self.ignored.remove(&old);
+            }
+            for app in &settings.ignored {
+                self.ignored.append(&self.ignored_row(app));
+            }
+            self.warn_if_apps_are_unknown();
         }
         self.showing.set(false);
     }
@@ -309,6 +321,17 @@ impl SettingsPage {
         if let Some(app) = self.app.upgrade() {
             apply(app, change);
         }
+    }
+
+    /// Without the accessibility service, copies from ignored Wayland apps are saved.
+    fn warn_if_apps_are_unknown(self: &Rc<Self>) {
+        let is_needed = crate::on_wayland() && !self.settings.borrow().ignored.is_empty();
+        let page = self.clone();
+        glib::spawn_future_local(async move {
+            let answers =
+                !is_needed || matches!(gio::spawn_blocking(programs::are_known).await, Ok(true));
+            page.unknown_apps.set_visible(!answers);
+        });
     }
 
     fn read_login(self: &Rc<Self>) {

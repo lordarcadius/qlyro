@@ -131,6 +131,11 @@ fn listen(bus: &Connection, events: MessageIterator, recent: &Mutex<VecDeque<Act
     }
 }
 
+/// Fails if the accessibility service does not answer.
+pub fn knows_wayland_apps() -> Result<()> {
+    children(&connect()?, REGISTRY, ROOT).map(|_| ())
+}
+
 /// The apps that have a window, as far as they tell the accessibility service.
 pub fn open_apps() -> Result<Vec<OpenApp>> {
     let bus = connect()?;

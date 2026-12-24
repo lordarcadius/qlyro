@@ -33,6 +33,7 @@ CREATE TABLE items(
     text TEXT NOT NULL
 );
 CREATE INDEX pinned_items ON items(pinned) WHERE pinned IS NOT NULL;
+CREATE INDEX kept_items ON items(id) WHERE kept;
 CREATE TABLE removed(id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE);
 CREATE TABLE totals(items INTEGER NOT NULL, bytes INTEGER NOT NULL, last_id INTEGER NOT NULL);
 INSERT INTO totals VALUES(0, 0, 0);
@@ -350,11 +351,13 @@ impl Store {
 
     pub fn set_pinned(&mut self, id: i64, pinned: bool) -> Result<()> {
         let since = pinned.then(now_micros);
+        let settings = self.settings()?;
         let tx = self.db.transaction()?;
         tx.execute(
             "UPDATE items SET pinned = ?2 WHERE id = ?1",
             params![id, since],
         )?;
+        keep_from_limits(&tx, id, &settings)?;
         tx.commit()
     }
 
@@ -366,14 +369,15 @@ impl Store {
 
     /// How many items new limits would remove.
     pub fn over_limits(&self, settings: &Settings) -> Result<i64> {
-        self.db.query_row(
-            "SELECT count(*) FROM (
-                SELECT row_number() OVER newest AS place, sum(size) OVER newest AS bytes
-                FROM items WHERE NOT kept WINDOW newest AS (ORDER BY copied DESC)
-             ) WHERE place > 1 AND (place > ?1 OR bytes > ?2)",
-            params![settings.max_items, megabytes(settings.max_total_mb) as i64],
-            |row| row.get(0),
-        )
+        over_limits(&self.db, settings)
+    }
+
+    /// How many items the limits would remove once the tag is gone.
+    pub fn over_limits_without_tag(&mut self, tag: i64) -> Result<i64> {
+        let settings = self.settings()?;
+        let undone = self.db.transaction()?;
+        undone.execute("DELETE FROM tags WHERE id = ?1", [tag])?;
+        over_limits(&undone, &settings)
     }
 
     pub fn tags(&self) -> Result<Vec<Tag>> {
@@ -411,10 +415,14 @@ impl Store {
         Ok(self.db.execute(sql, params![id, name])? > 0)
     }
 
-    /// Its items stay in the history.
+    /// Its items stay in the history, as far as the limits leave room for them.
     pub fn delete_tag(&mut self, id: i64) -> Result<()> {
-        self.db.execute("DELETE FROM tags WHERE id = ?1", [id])?;
-        Ok(())
+        let settings = self.settings()?;
+        let tx = self.db.transaction()?;
+        tx.execute("DELETE FROM tags WHERE id = ?1", [id])?;
+        enforce_limits(&tx, &settings)?;
+        tx.commit()?;
+        self.release_space()
     }
 
     pub fn set_tag(&mut self, id: i64, tag: i64, on: bool) -> Result<()> {
@@ -423,8 +431,11 @@ impl Store {
         } else {
             "DELETE FROM item_tags WHERE item = ?1 AND tag = ?2"
         };
-        self.db.execute(sql, [id, tag])?;
-        Ok(())
+        let settings = self.settings()?;
+        let tx = self.db.transaction()?;
+        tx.execute(sql, [id, tag])?;
+        keep_from_limits(&tx, id, &settings)?;
+        tx.commit()
     }
 
     /// Replaces the text of an item, which keeps its place, pin and tags. Returns false when it is gone.
@@ -870,11 +881,8 @@ fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<i64> {
     let keeps_formats = clip.cut_short || copied < before;
     let copied = copied.max(before);
     if copied != before {
-        unindex_text(tx, before, &text)?;
-        index_text(tx, copied, &text)?;
+        move_item(tx, id, before, copied, &text)?;
     }
-    tx.prepare_cached("UPDATE items SET copied = ?2 WHERE id = ?1")?
-        .execute([id, copied])?;
     tx.prepare_cached("DELETE FROM removed WHERE id = ?1")?
         .execute([id])?;
     if !keeps_formats {
@@ -885,6 +893,14 @@ fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<i64> {
         put_formats(tx, id, clip)?;
     }
     Ok(id)
+}
+
+fn move_item(tx: &Transaction, id: i64, from: i64, to: i64, text: &str) -> Result<()> {
+    unindex_text(tx, from, text)?;
+    index_text(tx, to, text)?;
+    tx.prepare_cached("UPDATE items SET copied = ?2 WHERE id = ?1")?
+        .execute([id, to])?;
+    Ok(())
 }
 
 fn put_formats(tx: &Transaction, id: i64, clip: &Clip) -> Result<()> {
@@ -945,6 +961,37 @@ fn purge(tx: &Transaction) -> Result<()> {
         let text = text(id)?;
         index_text(tx, copied, &text)?;
         count_words(tx, &text)?;
+    }
+    Ok(())
+}
+
+fn over_limits(db: &Connection, settings: &Settings) -> Result<i64> {
+    db.query_row(
+        "SELECT count(*) FROM (
+            SELECT row_number() OVER newest AS place, sum(size) OVER newest AS bytes
+            FROM items WHERE NOT kept WINDOW newest AS (ORDER BY copied DESC)
+         ) WHERE place > 1 AND (place > ?1 OR bytes > ?2)",
+        params![settings.max_items, megabytes(settings.max_total_mb) as i64],
+        |row| row.get(0),
+    )
+}
+
+/// Moves an item that just lost its pin or last tag to the top, if the limits would remove it.
+fn keep_from_limits(tx: &Transaction, id: i64, settings: &Settings) -> Result<()> {
+    let item: Option<(i64, String)> = tx
+        .prepare_cached("SELECT copied, text FROM items WHERE id = ?1 AND NOT kept")?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let Some((copied, text)) = item else {
+        return Ok(());
+    };
+    let (place, bytes): (i64, i64) = tx
+        .prepare_cached("SELECT count(*), sum(size) FROM items WHERE NOT kept AND copied >= ?1")?
+        .query_row([copied], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let has_room =
+        place <= i64::from(settings.max_items) && bytes <= megabytes(settings.max_total_mb) as i64;
+    if place > 1 && !has_room {
+        move_item(tx, id, copied, free_moment(tx, now_micros())?, &text)?;
     }
     Ok(())
 }
@@ -1368,6 +1415,61 @@ mod tests {
             assert!(store.edit(1, "final").unwrap());
             check_index(&store);
         }
+    }
+
+    #[test]
+    fn a_full_history_loses_nothing_unasked_when_a_pin_or_tag_goes() {
+        let (_dir, mut store) = store();
+        let limits = Settings {
+            max_items: 3,
+            ..Settings::default()
+        };
+        store.save_settings(&limits).unwrap();
+        for copied in 1..=3 {
+            store.save(text(&format!("old {copied}")), copied).unwrap();
+        }
+        let tag = store.add_tag("work").unwrap();
+        store.set_tag(1, tag, true).unwrap();
+        store.set_tag(2, tag, true).unwrap();
+        store.set_pinned(3, true).unwrap();
+        for copied in 4..=6 {
+            store.save(text(&format!("new {copied}")), copied).unwrap();
+        }
+        assert_eq!(store.over_limits(&limits).unwrap(), 0);
+
+        // One item goes to the top, where the next copy does not reach it.
+        store.set_pinned(3, false).unwrap();
+        assert_eq!(texts(&store)[0], "old 3");
+        store.save(text("new 7"), now_micros()).unwrap();
+        assert!(texts(&store).contains(&"old 3".into()));
+        store.set_tag(2, tag, false).unwrap();
+        assert_eq!(texts(&store)[0], "old 2");
+        check_index(&store);
+
+        // A tag can have many items, so the person learns how many go.
+        store.save(text("new 8"), now_micros()).unwrap();
+        assert_eq!(store.over_limits_without_tag(tag).unwrap(), 1);
+        assert_eq!(store.tags().unwrap()[0].items, 1);
+        assert!(texts(&store).contains(&"old 1".into()));
+        store.delete_tag(tag).unwrap();
+        assert!(!texts(&store).contains(&"old 1".into()));
+        assert_eq!(store.over_limits(&limits).unwrap(), 0);
+        check_totals(&store);
+    }
+
+    #[test]
+    fn a_pin_or_tag_that_goes_leaves_an_item_with_room_at_its_place() {
+        let (_dir, mut store) = store();
+        for copied in 1..=3 {
+            store.save(text(&copied.to_string()), copied).unwrap();
+        }
+        let tag = store.add_tag("work").unwrap();
+        store.set_tag(1, tag, true).unwrap();
+        store.set_tag(1, tag, false).unwrap();
+        store.set_pinned(2, true).unwrap();
+        store.set_pinned(2, false).unwrap();
+        assert_eq!(texts(&store), ["3", "2", "1"]);
+        assert_eq!(store.over_limits_without_tag(tag).unwrap(), 0);
     }
 
     #[test]

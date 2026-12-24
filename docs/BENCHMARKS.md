@@ -30,10 +30,11 @@ Storage and search, from the same benchmark as before:
 | Step | Time |
 |---|---|
 | Search inside a small tag, no result | 4.2 ms, with two letters 9.4 ms |
-| Search inside a tag with 50,000 items | 17 to 31 ms |
+| Search inside a tag with 50,000 items | 17 to 34 ms |
 | First page of a tag | 0.24 ms, with 50,000 items 17 ms |
 | Number of items in each tag | 1.9 ms |
-| Delete a tag with 50,000 items | 155 ms |
+| Count the kept items, for each key press in the search | 0.01 ms, without its index 13 ms |
+| Delete a tag with 50,000 items | 0.18 s |
 | Export | 0.23 s |
 | Check an export file | 1.4 s |
 | Import into an empty history | 21.5 s, in batches, while the app stays usable |
