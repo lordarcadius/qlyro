@@ -6,7 +6,7 @@ ROOT = "/org/a11y/atspi/accessible/root"
 WINDOW = "Qlyro"
 STATES = {"checked": 4, "focused": 12, "pressed": 20}
 # A control with more parts than this is the list of items, whose rows never have the focus.
-MOST_PARTS = 25
+MOST_PARTS = 35
 
 
 def connect(address):

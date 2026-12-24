@@ -134,6 +134,18 @@ impl SettingsPage {
             |settings| settings.notify,
             |settings, on| settings.notify = on,
         );
+        let into = if crate::on_wayland() {
+            "Only possible in an X11 session."
+        } else {
+            "Into the app that you used before, from the popup and the bar."
+        };
+        let paste = self.toggle(
+            "Paste an item when I choose it",
+            into,
+            |settings| settings.paste,
+            |settings, on| settings.paste = on,
+        );
+        paste.set_sensitive(!crate::on_wayland());
         self.add("Theme", "", &self.theme.widget);
 
         self.heading("Shortcuts");
@@ -238,7 +250,13 @@ impl SettingsPage {
         ));
     }
 
-    fn toggle(self: &Rc<Self>, name: &str, detail: &str, get: Get<bool>, set: Set<bool>) {
+    fn toggle(
+        self: &Rc<Self>,
+        name: &str,
+        detail: &str,
+        get: Get<bool>,
+        set: Set<bool>,
+    ) -> gtk::Switch {
         let switch = switch(name, false);
         self.add(name, detail, &switch);
         switch.connect_state_set(glib::clone!(
@@ -253,7 +271,12 @@ impl SettingsPage {
                 glib::Propagation::Proceed
             }
         ));
-        self.toggles.borrow_mut().push(Toggle { switch, get });
+        let toggle = Toggle {
+            switch: switch.clone(),
+            get,
+        };
+        self.toggles.borrow_mut().push(toggle);
+        switch
     }
 
     fn limit(self: &Rc<Self>, name: &str, detail: &str, unit: &str, get: Get<u32>, set: Set<u32>) {

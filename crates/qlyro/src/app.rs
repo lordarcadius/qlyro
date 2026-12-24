@@ -10,6 +10,7 @@ use anyhow::{Context, Result};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use qlyro_core::{HISTORY_FILE, Item, Scope, Settings, data_folder};
+use qlyro_windows::Windows;
 
 use crate::bar::{self, Bar, Choice};
 use crate::notify::Notifier;
@@ -245,7 +246,7 @@ impl App {
     fn choose(self: &Rc<Self>, choice: Choice) {
         match choice {
             Choice::Open => self.open(),
-            Choice::Copy(id) => self.copy(id, false),
+            Choice::Copy(id) => self.choose_item(id, false),
             Choice::Private => self.toggle_private(true),
             Choice::Clear => self.popup().ask_to_clear(true),
             Choice::Settings => self.open_window(Place::Settings),
@@ -423,6 +424,25 @@ impl App {
         let app = self.clone();
         glib::spawn_future_local(async move {
             app.copy_now(id, plain).await;
+        });
+    }
+
+    /// Copies an item, and pastes it into the app in use before if the person wants that.
+    pub fn choose_item(self: &Rc<Self>, id: i64, plain: bool) {
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            if !app.copy_now(id, plain).await || crate::on_wayland() {
+                return;
+            }
+            let pastes = |reader: &mut Reader| Ok(reader.store.settings()?.paste);
+            if app.reader.run(pastes).await == Some(true) {
+                let paste = || Windows::connect()?.paste();
+                match gio::spawn_blocking(paste).await {
+                    Ok(Ok(pasted)) => glib::g_debug!("qlyro", "pasted: {pasted}"),
+                    Ok(Err(error)) => eprintln!("qlyro: cannot paste: {error:#}"),
+                    Err(_) => {}
+                }
+            }
         });
     }
 

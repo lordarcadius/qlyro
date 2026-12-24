@@ -8,11 +8,12 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 - Stage 1: done on X11 and Wayland, in hidden sessions. The Kronos check passed.
 - Stage 2: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
   - Open, for Vipul to accept or not: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
-- Stage 3: testing. All checks pass on X11 and Wayland, in hidden sessions. The Kronos check is next.
+- Stage 3: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
   - Open, for Vipul to accept or not, both with 100,000 items. See `BENCHMARKS.md`.
     - Memory on X11 after a search is 115 to 122 MB. The target of 100 MB is for the idle app, which takes 53 MB.
     - Searching inside a tag with 50,000 items takes 17 to 34 ms, over the target of 16 ms.
-- Stage 4: to do.
+- Stage 4: testing on X11. All checks pass in hidden sessions. The Kronos check is next.
+  - Open, for Vipul to decide: how to paste on Wayland. See `DECISIONS.md`.
 - Stage 5: to do.
 
 ## Stage 1 features
@@ -53,12 +54,12 @@ The names are the checks of `tools/session/check_popup.py`, which uses the app w
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 7 | Ignore chosen apps | testing | pass | pass, apart from the known limit | the `ignored app` checks of `check_recorder.py`, `an open app can be chosen to be ignored`, `its copies are not saved from then on` |
-| 22 | Complete history | testing | pass | pass | `the app opens with all items, ready for typing`, `End reaches the oldest item`, `the scroll bar reaches the oldest item`, `finds_every_change_of_a_long_history` |
-| 23 | Tags that also work as folders | testing | pass | pass | `a tag shows only its items`, `tagged items outlive a clear and the limits`, `a tag is deleted after a question, and its item stays`, tag tests in `store.rs` |
-| 24 | Edit text | testing | pass | pass | `an edited item keeps its place, pin and tag`, `only the new text can be found`, `the clipboard gets the new text`, `closing asks before it drops an unsaved text` |
-| 25 | Export and import | testing | pass | pass | `importing it again changes nothing`, `a foreign file is refused and changes nothing`, `the import raises the limits when asked to, and brings all back exactly`, tests in `transfer.rs` |
-| 26 | All settings | testing | pass | pass | one check for each switch, choice, limit and shortcut, `a lower limit asks first, and Esc keeps all`, `private mode works at once` |
+| 7 | Ignore chosen apps | done | pass | pass, apart from the known limit | the `ignored app` checks of `check_recorder.py`, `an open app can be chosen to be ignored`, `its copies are not saved from then on` |
+| 22 | Complete history | done | pass | pass | `the app opens with all items, ready for typing`, `End reaches the oldest item`, `the scroll bar reaches the oldest item`, `finds_every_change_of_a_long_history` |
+| 23 | Tags that also work as folders | done | pass | pass | `a tag shows only its items`, `tagged items outlive a clear and the limits`, `a tag is deleted after a question, and its item stays`, tag tests in `store.rs` |
+| 24 | Edit text | done | pass | pass | `an edited item keeps its place, pin and tag`, `only the new text can be found`, `the clipboard gets the new text`, `closing asks before it drops an unsaved text` |
+| 25 | Export and import | done | pass | pass | `importing it again changes nothing`, `a foreign file is refused and changes nothing`, `the import raises the limits when asked to, and brings all back exactly`, tests in `transfer.rs` |
+| 26 | All settings | done | pass | pass | one check for each switch, choice, limit and shortcut, `a lower limit asks first, and Esc keeps all`, `private mode works at once` |
 
 The names are the checks of `tools/session/check_window.py`, which uses the window with keys and mouse on both sessions, and the tests of `cargo test`.
 
@@ -66,7 +67,7 @@ The names are the checks of `tools/session/check_window.py`, which uses the wind
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 27 | Auto-paste, with the right shortcut in terminals | to do | | | |
+| 27 | Auto-paste, with the right shortcut in terminals | testing | pass | only copies, waits for the decision | `check_paste.py` with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer, `finds_the_key_in_the_layout_in_use` |
 
 ## Later versions
 

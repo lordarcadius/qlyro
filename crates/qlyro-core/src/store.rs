@@ -141,6 +141,8 @@ pub struct Settings {
     pub theme: Theme,
     /// Show a notification for each copy.
     pub notify: bool,
+    /// Paste an item right after the person chose it.
+    pub paste: bool,
     pub setup_done: bool,
     pub ignored: Vec<IgnoredApp>,
 }
@@ -157,6 +159,7 @@ impl Default for Settings {
             private: false,
             theme: Theme::System,
             notify: false,
+            paste: false,
             setup_done: false,
             ignored: Vec::new(),
         }
@@ -690,6 +693,7 @@ impl Store {
                     }
                 }
                 "notify" => settings.notify = value != 0,
+                "paste" => settings.paste = value != 0,
                 "setup_done" => settings.setup_done = value != 0,
                 _ => {}
             }
@@ -718,6 +722,7 @@ impl Store {
             ("private", settings.private.into()),
             ("theme", settings.theme as u32),
             ("notify", settings.notify.into()),
+            ("paste", settings.paste.into()),
             ("setup_done", settings.setup_done.into()),
         ];
         let tx = self.db.transaction()?;
@@ -1663,6 +1668,7 @@ mod tests {
             private: true,
             theme: Theme::Dark,
             notify: true,
+            paste: true,
             setup_done: true,
             ignored: vec![app("/usr/bin/one", "One"), app("/two words", "Two Words")],
         };

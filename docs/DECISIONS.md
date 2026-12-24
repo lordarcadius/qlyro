@@ -2,6 +2,17 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-24: Stage 4, auto-paste on X11
+- **Pasting is a setting that is off at first,** like "Paste on select" in Clipboard Indicator. It counts for the popup and the bar menu. The Copy button of the window never pastes, because the window stays in front.
+- **The app presses the keys itself, through XTEST,** which X11 allows to every program. No admin rights are needed.
+- **It pastes only when a real app has the keyboard.** For a moment after the popup closes, the X server gives the keyboard to the background. Keys sent then were lost in 5 of 110 pastes. With that moment left out, 200 of 200 arrived.
+- **It waits until Shift, Ctrl, Alt and Super are up,** because a held key would make another shortcut out of ours. If that or an app takes longer than a second, the item is only copied.
+- **Terminals get `Ctrl+Shift+V`,** by a list of the known ones. All others get `Ctrl+V`.
+- **Wayland is still open.** There the item is only copied, and the page says so. Two ways are possible, and Vipul decides: a small helper with admin rights, or GNOME's own remote control interface, which needs no rights but is not meant for apps.
+- **Known limits:**
+  - A terminal inside another app, such as the one in VS Code, gets `Ctrl+V`.
+  - Of the terminals on the list, only GNOME Terminal was tested, because the others are not installed here.
+
 ## 2026-12-24: Stage 3, full app
 - **Tagged items are kept like pinned ones.** They do not count for the limits, and no kind of clear removes them until the tag goes.
 - **Opening the app shows the window, and the shortcut and the bar show the popup.** The desktop file starts `qlyro` without a word after it.
@@ -81,7 +92,7 @@ Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only
 - **Save each text once.** X11 apps offer the same text as `UTF8_STRING`, `STRING`, `TEXT` and `COMPOUND_TEXT` as well.
 - **Put copies back after the source app closes.** On both sessions GNOME keeps only plain text. With all saved formats put back, a spreadsheet kept its colours and formula after Calc was closed.
 - **Find the active app through the accessibility service on Wayland.** It names GTK 4 apps, gedit, LibreOffice and Terminal. It does not name Chrome and VS Code when they run as Wayland apps, which stage 3 found. Through XWayland they are named.
-- **Paste with `Ctrl+V`, or `Ctrl+Shift+V` in terminals.** If the app is unknown, `Shift+Insert` worked in Terminal, gedit and Chrome when the middle-click clipboard held the same text.
+- **Paste with `Ctrl+V`, or `Ctrl+Shift+V` in terminals.**
 - **Send and read whole messages between the shortcut command and the popup.** A message sent in pieces crashed the test popup.
 
 ## 2026-12-23: Stage 0 results

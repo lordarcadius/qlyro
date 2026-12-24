@@ -484,7 +484,7 @@ impl Popup {
 
     fn copy(&self, id: i64, plain: bool) {
         self.close();
-        self.with_app(|app| app.copy(id, plain));
+        self.with_app(|app| app.choose_item(id, plain));
     }
 
     fn pin(&self, id: i64) {

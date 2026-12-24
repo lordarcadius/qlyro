@@ -1,6 +1,7 @@
-//! Tells which program a copy came from, and which apps are open.
+//! Tells which program a copy came from and which apps are open, and pastes into one of them.
 
 mod activity;
+mod paste;
 mod program;
 
 use std::sync::{Mutex, PoisonError};
@@ -132,11 +133,15 @@ impl Windows {
     }
 
     fn program(&self, window: Window) -> Option<String> {
+        self.process(window).and_then(program_of)
+    }
+
+    fn process(&self, window: Window) -> Option<u32> {
         let wanted = ClientIdSpec {
             client: window,
             mask: ClientIdMask::LOCAL_CLIENT_PID,
         };
         let reply = self.x.res_query_client_ids(&[wanted]).ok()?.reply().ok()?;
-        program_of(*reply.ids.first()?.value.first()?)
+        reply.ids.first()?.value.first().copied()
     }
 }

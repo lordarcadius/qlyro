@@ -395,7 +395,12 @@ class Check(AppCheck):
         off = self.becomes(lambda: self.session.enabled == set())
         self.press("space")
         self.report("start at login", off and self.becomes(lambda: len(self.session.enabled) == 2))
-        for name, key in SWITCHES.items():
+        switches = dict(SWITCHES)
+        if self.session.kind == "x11":
+            switches["Paste an item when I choose it"] = "paste"
+        else:
+            self.report("the page says that pasting needs X11", self.says("Only possible in an X11 session."))
+        for name, key in switches.items():
             before = self.stored(key) or 0
             self.use(name)
             changed = self.becomes(lambda: (self.stored(key) or 0) == 1 - before)
