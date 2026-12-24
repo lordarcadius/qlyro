@@ -469,6 +469,11 @@ impl Popup {
         self.list.show(rows, select);
         self.state.listing.replace(listing);
         self.show_page();
+        if !self.window.is_realized() {
+            // The first open is too slow unless this is done ahead of it.
+            WidgetExt::realize(&self.window);
+            self.window.preferred_size();
+        }
     }
 
     fn show_page(&self) {

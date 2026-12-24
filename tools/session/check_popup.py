@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Uses the app with keys and mouse in hidden GNOME sessions: check_popup.py [x11] [wayland] [HISTORY.db]
 
-With the path of a large history, it also times how fast the popup opens with it.
+With the path of a large history, it only times how fast the release build opens the popup with it.
 """
 import base64
 import json
@@ -434,18 +434,13 @@ def main():
     failed = 0
     for kind in kinds:
         with Session(kind) as session:
-            check = Check(session)
+            check = Check(session, "release", history) if history else Check(session)
             try:
-                check.run()
+                check.speed() if history else check.run()
             except BaseException:
                 print(app_log(session))
                 raise
             failed += check.failed
-        if history:
-            with Session(kind) as session:
-                check = Check(session, "release", history)
-                check.speed()
-                failed += check.failed
     sys.exit(f"{failed} failed" if failed else 0)
 
 

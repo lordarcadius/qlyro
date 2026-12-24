@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
@@ -101,11 +102,11 @@ impl Search {
                 .build()?;
             self.scan(
                 |_, text| {
-                    if pattern.is_match(text) {
+                    Ok(if pattern.is_match(text) {
                         Match::Whole
                     } else {
                         Match::None
-                    }
+                    })
                 },
                 &mut hits,
             )?;
@@ -113,13 +114,13 @@ impl Search {
             self.scan(
                 |_, text| {
                     let text = std::str::from_utf8(text).unwrap_or_default();
-                    if text.contains(query) {
+                    Ok(if text.contains(query) {
                         Match::Whole
                     } else if parts.iter().all(|part| text.contains(part)) {
                         Match::Words
                     } else {
                         Match::None
-                    }
+                    })
                 },
                 &mut hits,
             )?;
@@ -137,7 +138,7 @@ impl Search {
     }
 
     /// Reads every item, newest first, until enough of them hold the whole search text.
-    fn scan(&self, matches: impl Fn(i64, &[u8]) -> Match, hits: &mut Hits) -> Result<()> {
+    fn scan(&self, matches: impl Fn(i64, &[u8]) -> Result<Match>, hits: &mut Hits) -> Result<()> {
         let mut query = self
             .db
             .prepare_cached("SELECT copied, text FROM items ORDER BY copied DESC")?;
@@ -145,7 +146,7 @@ impl Search {
         let mut with_all_words = Vec::new();
         while !hits.full() {
             let Some(row) = rows.next()? else { break };
-            match matches(row.get(0)?, row.get_ref(1)?.as_bytes().unwrap_or_default()) {
+            match matches(row.get(0)?, row.get_ref(1)?.as_bytes().unwrap_or_default())? {
                 Match::Whole => hits.add(self.item(row.get(0)?)?, false),
                 Match::Words if with_all_words.len() < hits.limit => {
                     // Read now, because the item can be gone once the scan ends.
@@ -197,27 +198,37 @@ impl Search {
         if short.is_empty() {
             return self.lookup(&expression, false, hits);
         }
-        let with_long: Vec<i64> = self
-            .db
-            .prepare_cached("SELECT rowid FROM item_text WHERE item_text MATCH ?1 ORDER BY rowid")?
-            .query_map([&expression], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
         let short = short
             .iter()
             .map(|part| ignoring_case(&regex::escape(part)).build())
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        // Listing the items with a common long word is slow, so it waits for the first short match.
+        let with_long = OnceCell::new();
         self.scan(
             |copied, text| {
-                if short.iter().all(|part| part.is_match(text))
-                    && with_long.binary_search(&copied).is_ok()
-                {
-                    Match::Whole
-                } else {
-                    Match::None
+                if !short.iter().all(|part| part.is_match(text)) {
+                    return Ok(Match::None);
                 }
+                if with_long.get().is_none() {
+                    with_long.set(self.rows_with(&expression)?).ok();
+                }
+                let found = with_long
+                    .get()
+                    .is_some_and(|rows| rows.binary_search(&copied).is_ok());
+                Ok(if found { Match::Whole } else { Match::None })
             },
             hits,
         )
+    }
+
+    /// The rows that match, from old to new.
+    fn rows_with(&self, expression: &str) -> Result<Vec<i64>> {
+        let rows = self
+            .db
+            .prepare_cached("SELECT rowid FROM item_text WHERE item_text MATCH ?1 ORDER BY rowid")?
+            .query_map([expression], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
     }
 
     fn find_near_words(&self, query: &str, hits: &mut Hits) -> Result<()> {
@@ -554,7 +565,7 @@ mod tests {
         let mut hits = Hits::new(50);
         let copy_again = |_: i64, _: &[u8]| {
             history.borrow_mut().copy("Car Red");
-            Match::Words
+            Ok(Match::Words)
         };
         search.scan(copy_again, &mut hits).unwrap();
         assert_eq!(hits.list[0].item.text, "Car Red");
