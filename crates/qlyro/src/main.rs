@@ -1,0 +1,55 @@
+use std::os::unix::process::CommandExt;
+use std::process::{Command, ExitCode};
+
+use gtk::gio;
+use gtk::prelude::*;
+
+mod app;
+mod list;
+mod popup;
+mod reader;
+mod rows;
+mod worker;
+mod writer;
+
+/// GTK also finds the app's icons by this name.
+const ID: &str = "app.qlyro";
+
+fn main() -> ExitCode {
+    // GTK's other renderer sometimes shows no window at all. The first instance draws all windows.
+    if std::env::var_os("GSK_RENDERER").is_none()
+        && !is_running()
+        && let Ok(program) = std::env::current_exe()
+    {
+        let error = Command::new(program)
+            .args(std::env::args_os().skip(1))
+            .env("GSK_RENDERER", "cairo")
+            .exec();
+        eprintln!("qlyro: cannot start again with the CPU renderer: {error}");
+    }
+    gio::resources_register_include!("qlyro.gresource").expect("the app holds its own resources");
+    let gtk_app = gtk::Application::builder()
+        .application_id(ID)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
+    app::set_up(&gtk_app);
+    ExitCode::from(gtk_app.run().get())
+}
+
+fn is_running() -> bool {
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return false;
+    };
+    bus.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        Some(&(ID,).to_variant()),
+        None,
+        gio::DBusCallFlags::NONE,
+        1000,
+        gio::Cancellable::NONE,
+    )
+    .is_ok_and(|answer| answer == (true,).to_variant())
+}

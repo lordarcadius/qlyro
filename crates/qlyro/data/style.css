@@ -1,0 +1,168 @@
+/* `all: unset` keeps the desktop's own GTK theme out of these widgets. */
+window.popup {
+    background: transparent;
+}
+.panel, .panel text, .panel button, .panel label, .panel image, .panel listview, .panel listview > row,
+.panel scrolledwindow, .panel textview, .panel textview text {
+    all: unset;
+}
+.panel {
+    background: @q_panel;
+    color: @q_ink;
+    font-size: 15px;
+    border-radius: 18px;
+    box-shadow: 0 0 0 1px @q_edge, 0 14px 36px rgba(8, 14, 18, 0.36);
+}
+.panel button:focus-visible {
+    box-shadow: inset 0 0 0 2px @q_accent;
+}
+
+.search {
+    min-height: 64px;
+    padding: 0 12px 0 20px;
+    border-bottom: 1px solid @q_line;
+}
+.search > image {
+    color: @q_accent;
+}
+.search text {
+    min-height: 44px;
+    font-size: 18px;
+    caret-color: @q_accent;
+}
+.search text > placeholder {
+    color: @q_dim;
+}
+.search text > selection {
+    background: @q_pick;
+    color: @q_ink;
+}
+.search button {
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+    color: @q_dim;
+    font-size: 14px;
+    font-weight: 500;
+}
+.search button:checked, .search button.private {
+    background: @q_accent;
+    color: @q_panel;
+}
+.search button.private {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+    font-size: 13px;
+}
+
+.panel listview {
+    padding: 4px 12px 8px;
+}
+.heading {
+    min-height: 32px;
+    padding: 0 12px;
+    color: @q_dim;
+    font-size: 13px;
+    font-weight: 500;
+}
+.heading image {
+    color: @q_pin;
+}
+.block {
+    background: @q_block;
+}
+.block.first {
+    border-radius: 10px 10px 0 0;
+}
+.block.last {
+    border-radius: 0 0 10px 10px;
+}
+.block.first.last {
+    border-radius: 10px;
+}
+.item {
+    min-height: 46px;
+    padding: 0 4px 0 8px;
+    border-radius: 10px;
+}
+row:selected .item {
+    background: @q_pick;
+}
+.item > .kind {
+    min-width: 32px;
+    min-height: 32px;
+    color: @q_dim;
+}
+.item > .rich { color: @q_rich; }
+.item > .link { color: @q_link; }
+.item > .files { color: @q_files; }
+.item > .picture { color: @q_picture; border-radius: 7px; }
+.item > .time {
+    padding: 0 10px 0 4px;
+    color: @q_dim;
+    font-size: 13px;
+}
+.item > .time.now {
+    color: @q_accent;
+}
+.item button {
+    min-width: 38px;
+    min-height: 46px;
+    color: @q_dim;
+}
+.item button.pinned {
+    color: @q_pin;
+}
+/* The line above each row. The selected row has none above or below it. */
+.rule {
+    min-height: 1px;
+    margin: 0 12px 0 50px;
+    background: @q_line;
+}
+.body.first .rule, row:selected .rule, row:selected + row .rule {
+    background: none;
+}
+
+.panel scrollbar {
+    all: unset;
+}
+.panel scrollbar trough, .panel scrollbar range {
+    all: unset;
+}
+.panel scrollbar slider {
+    all: unset;
+    min-width: 6px;
+    min-height: 32px;
+    margin: 4px 3px;
+    border-radius: 3px;
+    background: @q_bar;
+}
+
+.empty > .title {
+    font-size: 18px;
+    font-weight: 500;
+}
+.empty > .detail {
+    color: @q_dim;
+}
+
+.footer {
+    min-height: 48px;
+    padding: 0 8px 0 12px;
+    border-top: 1px solid @q_line;
+}
+.footer button {
+    min-height: 40px;
+    padding: 0 8px;
+    border-radius: 10px;
+    color: @q_dim;
+    font-size: 13px;
+}
+.footer button .key {
+    color: @q_ink;
+    font-weight: 500;
+}
+.footer button.private:checked {
+    color: @q_accent;
+}

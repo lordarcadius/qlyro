@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/app/qlyro">
+    <file>style.css</file>
+    <file>light.css</file>
+    <file>dark.css</file>
+  </gresource>
+  <gresource prefix="/app/qlyro/icons/scalable/actions">
+    <file alias="qlyro-delete-symbolic.svg">icons/qlyro-delete-symbolic.svg</file>
+    <file alias="qlyro-files-symbolic.svg">icons/qlyro-files-symbolic.svg</file>
+    <file alias="qlyro-link-symbolic.svg">icons/qlyro-link-symbolic.svg</file>
+    <file alias="qlyro-picture-symbolic.svg">icons/qlyro-picture-symbolic.svg</file>
+    <file alias="qlyro-pin-symbolic.svg">icons/qlyro-pin-symbolic.svg</file>
+    <file alias="qlyro-pinned-symbolic.svg">icons/qlyro-pinned-symbolic.svg</file>
+    <file alias="qlyro-private-symbolic.svg">icons/qlyro-private-symbolic.svg</file>
+    <file alias="qlyro-rich-symbolic.svg">icons/qlyro-rich-symbolic.svg</file>
+    <file alias="qlyro-search-symbolic.svg">icons/qlyro-search-symbolic.svg</file>
+    <file alias="qlyro-text-symbolic.svg">icons/qlyro-text-symbolic.svg</file>
+  </gresource>
+</gresources>

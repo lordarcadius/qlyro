@@ -1,4 +1,5 @@
 //! Times saving and searching in a history of 100,000 items, or of the number given after `--`.
+//! With the full path of a `.db` file after `--`, it also leaves a copy of the filled history there.
 
 use std::time::{Duration, Instant};
 
@@ -98,6 +99,9 @@ fn main() {
             .unwrap();
     }
     println!("save when full: {:.2?} each", begin.elapsed() / 200);
+    if let Some(copy) = std::env::args().find(|a| a.starts_with('/') && a.ends_with(".db")) {
+        store.save_copy(copy.as_ref()).unwrap();
+    }
 
     let begin = Instant::now();
     let mut search = Search::open(&path).unwrap();

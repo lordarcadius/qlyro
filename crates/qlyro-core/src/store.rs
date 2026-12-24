@@ -112,7 +112,7 @@ pub struct Item {
     /// When it was last copied, in microseconds since 1970. No two items share a value.
     pub copied: i64,
     pub size: i64,
-    /// The start of the text, or the width and height of a picture.
+    /// The start of the text, the paths of files, or the width and height of a picture.
     pub text: String,
     pub pinned: bool,
     /// It has a format that keeps fonts and colours.
@@ -123,9 +123,12 @@ impl Item {
     pub(crate) fn columns() -> String {
         format!(
             "items.id, items.kind, items.copied, items.size,
-             substr(items.text, 1, {PREVIEW_CHARS}), items.pinned IS NOT NULL,
+             CASE items.kind WHEN {files} THEN items.text
+                 ELSE substr(items.text, 1, {PREVIEW_CHARS}) END,
+             items.pinned IS NOT NULL,
              EXISTS (SELECT 1 FROM formats WHERE item = items.id
-                     AND name IN ('text/html', 'text/rtf', 'application/rtf'))"
+                     AND name IN ('text/html', 'text/rtf', 'application/rtf'))",
+            files = Kind::Files as i64
         )
     }
 
@@ -319,6 +322,13 @@ impl Store {
         if self.current()? != id {
             self.set_value("current", id)?;
         }
+        Ok(())
+    }
+
+    /// Saves the whole history in a new file.
+    pub fn save_copy(&self, path: &Path) -> Result<()> {
+        let path = path.to_string_lossy();
+        self.db.execute("VACUUM INTO ?1", [path])?;
         Ok(())
     }
 

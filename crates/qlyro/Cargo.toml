@@ -1,0 +1,20 @@
+[package]
+name = "qlyro"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+async-channel = "2.5.0"
+gdk-x11 = { package = "gdk4-x11", version = "0.11.5" }
+gtk = { package = "gtk4", version = "0.11.5", features = ["gnome_42"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
+ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
+qlyro-core = { path = "../qlyro-core" }
+
+[build-dependencies]
+glib-build-tools = "0.22.8"
+
+[lints]
+workspace = true

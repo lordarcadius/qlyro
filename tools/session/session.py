@@ -28,11 +28,16 @@ SETTINGS = [
     ("org.gnome.desktop.interface", "enable-animations", "false"),
     ("org.gnome.desktop.screensaver", "lock-enabled", "false"),
     ("org.gnome.desktop.session", "idle-delay", "0"),
+    ("org.gnome.shell", "disable-user-extensions", "false"),
+    ("org.gnome.shell", "enabled-extensions", "['ubuntu-appindicators@ubuntu.com']"),
 ]
 KEYS = dict(zip("1234567890", range(2, 12))) | dict(zip("qwertyuiop", range(16, 26)))
 KEYS |= dict(zip("asdfghjkl", range(30, 39))) | dict(zip("zxcvbnm", range(44, 51)))
-KEYS |= {"esc": 1, "enter": 28, "ctrl": 29, "shift": 42, "right": 106, "down": 108}
+KEYS |= {"esc": 1, "tab": 15, "enter": 28, "ctrl": 29, "shift": 42, "space": 57, "f8": 66, "f9": 67, "f10": 68,
+         "f11": 87, "f12": 88, "up": 103, "right": 106, "down": 108, "pagedown": 109, "delete": 111, "super": 125}
+LEFT = 272
 REMOTE = "org.gnome.Mutter.RemoteDesktop"
+MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 
 
 def wait_for(what, check, seconds=20):
@@ -120,13 +125,48 @@ class Session:
             self._key(code, down)
             time.sleep(0.008)
 
+    def move(self, x, y):
+        """Moves the mouse like a hand does, in steps from the top left corner."""
+        self._mouse(-5000, -5000)
+        for _ in range(8):
+            time.sleep(0.008)
+            self._mouse(x / 8, y / 8)
+
+    def click(self, x, y):
+        self.move(x, y)
+        time.sleep(0.05)
+        self._button(LEFT, True)
+        time.sleep(0.03)
+        self._button(LEFT, False)
+
+    def screenshot(self, path):
+        """GNOME lets only its own screenshot app take pictures, so this takes that app's name."""
+        name = GLib.Variant("(su)", ("org.gnome.Screenshot", 0))
+        self._call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", name)
+        shell = "org.gnome.Shell.Screenshot"
+        self._call(shell, "/org/gnome/Shell/Screenshot", shell, "Screenshot", GLib.Variant("(bbs)", (False, False, path)))
+
+    def set(self, schema, key, value):
+        subprocess.run(["gsettings", "set", schema, key, value], env=self.env, check=True)
+
+    def start_shortcuts(self):
+        """Starts the program that runs GNOME's custom shortcuts."""
+        names = " ".join(("DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"))
+        subprocess.run(["dbus-update-activation-environment", *names.split()], env=self.env, check=True)
+        self.run("/usr/libexec/gsd-media-keys")
+        wait_for("the shortcuts", lambda: self._owned("org.gnome.SettingsDaemon.MediaKeys"))
+
+    def _owned(self, name):
+        return self._call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                          GLib.Variant("(s)", (name,))).unpack()[0]
+
     def _start_bus(self):
         address = f"unix:path={self.path('bus')}"
         self.run("dbus-daemon", "--session", "--nofork", f"--address={address}")
         wait_for("the message bus", lambda: os.path.exists(self.path("bus")))
         self.env["DBUS_SESSION_BUS_ADDRESS"] = address
         for schema, key, value in SETTINGS:
-            subprocess.run(["gsettings", "set", schema, key, value], env=self.env, check=True)
+            self.set(schema, key, value)
         flags = Gio.DBusConnectionFlags
         self.bus = Gio.DBusConnection.new_for_address_sync(
             address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None)
@@ -197,7 +237,15 @@ class Session:
         def key(code, down):
             xtest.XTestFakeKeyEvent(connection, code + 8, int(down), ctypes.c_ulong(0))
             x11.XSync(connection, 0)
-        self._key = key
+
+        def mouse(dx, dy):
+            xtest.XTestFakeRelativeMotionEvent(connection, int(dx), int(dy), ctypes.c_ulong(0))
+            x11.XSync(connection, 0)
+
+        def button(code, down):
+            xtest.XTestFakeButtonEvent(connection, {LEFT: 1}[code], int(down), ctypes.c_ulong(0))
+            x11.XSync(connection, 0)
+        self._key, self._mouse, self._button = key, mouse, button
 
     def _start_wayland(self):
         self.run("gnome-shell", "--headless", "--wayland", "--wayland-display", "qlyro-test",
@@ -213,5 +261,8 @@ class Session:
         self._wait_for_shell()
         remote = self._call(REMOTE, "/org/gnome/Mutter/RemoteDesktop", REMOTE, "CreateSession").unpack()[0]
         self._call(REMOTE, remote, REMOTE + ".Session", "Start")
-        self._key = lambda code, down: self._call(
-            REMOTE, remote, REMOTE + ".Session", "NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, down)))
+        def notify(method, kinds, *values):
+            self._call(REMOTE, remote, REMOTE + ".Session", method, GLib.Variant(kinds, values))
+        self._key = lambda code, down: notify("NotifyKeyboardKeycode", "(ub)", code, down)
+        self._mouse = lambda dx, dy: notify("NotifyPointerMotionRelative", "(dd)", dx, dy)
+        self._button = lambda code, down: notify("NotifyPointerButton", "(ib)", code, down)

@@ -1,0 +1,49 @@
+//! Changes the history and asks the recorder for the clipboard, on its own thread.
+
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use qlyro_core::{HISTORY_FILE, RECORDER_SOCKET, Store};
+
+/// A large picture takes the recorder a moment to read.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+pub struct Writer {
+    pub store: Store,
+    folder: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Copied {
+    Yes,
+    /// The item was deleted meanwhile.
+    Gone,
+    NoRecorder,
+}
+
+impl Writer {
+    pub fn open(folder: PathBuf) -> Result<Self> {
+        let mut store = Store::open(&folder.join(HISTORY_FILE))?;
+        store.purge_removed()?;
+        Ok(Self { store, folder })
+    }
+
+    pub fn copy(&self, id: i64, plain: bool) -> Result<Copied> {
+        let Ok(mut recorder) = UnixStream::connect(self.folder.join(RECORDER_SOCKET)) else {
+            return Ok(Copied::NoRecorder);
+        };
+        recorder.set_read_timeout(Some(PATIENCE))?;
+        let command = if plain { "copy-plain" } else { "copy" };
+        recorder.write_all(format!("{command} {id}\n").as_bytes())?;
+        let mut answer = String::new();
+        recorder.read_to_string(&mut answer)?;
+        match answer.trim_end() {
+            "ok" => Ok(Copied::Yes),
+            "gone" => Ok(Copied::Gone),
+            other => bail!("the recorder answered {other:?}"),
+        }
+    }
+}
