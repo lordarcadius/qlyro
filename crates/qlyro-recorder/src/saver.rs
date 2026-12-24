@@ -14,6 +14,8 @@ use crate::history::{Copied, History, Picked, PutBack};
 
 /// How long a changed setting can go unnoticed.
 const MAX_WAIT: Duration = Duration::from_secs(60);
+/// GNOME takes some milliseconds for this. Without an end, the app would wait for a GNOME that hangs.
+const TAKE_OVER: Duration = Duration::from_secs(1);
 
 pub enum Job {
     Started {
@@ -40,6 +42,8 @@ pub enum Job {
         copied: i64,
         picked: Picked,
         app: UnixStream,
+        /// Its other end is dropped once Wayland apps can get the item too.
+        taken_over: Receiver<()>,
     },
     /// The person changed the settings in the app.
     SettingsChanged,
@@ -156,8 +160,10 @@ fn run(
                 copied,
                 picked,
                 mut app,
+                taken_over,
             }) => {
                 let saved = history.picked(copied, picked);
+                let _ = taken_over.recv_timeout(TAKE_OVER);
                 // The answer comes last, so that the app's next step starts from this item.
                 let _ = app.write_all(b"ok\n");
                 saved.map(|()| None)

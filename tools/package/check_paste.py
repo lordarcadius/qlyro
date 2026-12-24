@@ -41,8 +41,13 @@ LAYOUTS = (("a German layout", ["us", "de"], 1, "v", True), ("a layout without v
            ("Dvorak as the fourth layout", ["us", "ru", "de", "us+dvorak"], 3, "dot", False))
 
 
+OTHER = "other"
+
+
 class PasteCheck(Check):
     words = map("".join, itertools.product("abcdefghijklmnopqrstuvwxyz", repeat=2))
+    # How many times longer everything takes.
+    pace = 1
 
     def helper(self):
         return self.shell("pgrep -x qlyro-paste || true").split()
@@ -54,56 +59,77 @@ class PasteCheck(Check):
         self.machine.send_key(key, down)
         time.sleep(0.1)
 
+    def wait(self, seconds):
+        time.sleep(seconds * self.pace)
+
     def app(self, command, wait=5):
         self.machine.try_shell("systemctl --user stop app")
         self.shell(f"systemd-run --user --quiet --collect --unit=app {command}")
-        time.sleep(wait)
+        self.wait(wait)
 
     def place(self):
         """Copies a new word and another one in the app in use, and leaves one `x` in it with the cursor behind."""
         self.word = "word" + next(self.words)
-        for text in (self.word, "other"):
+        for text in (self.word, OTHER):
             self.press("ctrl+a")
             self.machine.type(text)
             self.press("ctrl+a", "ctrl+c")
-            time.sleep(0.6)
+            self.wait(0.6)
         self.press("ctrl+a", "x", "ctrl+end")
 
-    def choose(self, open_key="v"):
+    # Each way to choose takes the place of the item: 0 is the other one, and 1 is the word.
+
+    def choose(self, place=1, open_key="v"):
         self.press(f"super+{open_key}")
-        time.sleep(0.5)
-        self.press("down", "enter")
-        time.sleep(0.8)
+        self.wait(0.5)
+        self.press(*["down"] * place, "enter")
+        self.wait(0.8)
 
-    def choose_in_bar(self, icon=ICON):
+    def choose_in_bar(self, place=1, icon=ICON):
         self.machine.click(icon, 13)
-        time.sleep(0.8)
-        self.press("down", "down", "down", "enter")
-        time.sleep(1)
+        self.wait(0.8)
+        self.press("down", "down", *["down"] * place, "enter")
+        self.wait(1)
 
-    def choose_with_shift(self, seconds):
+    def choose_with_shift(self, place=1, seconds=0.4):
         self.press("super+v")
-        time.sleep(0.5)
-        self.press("down")
+        self.wait(0.5)
+        self.press(*["down"] * place)
         self.hold("shift", True)
         self.press("enter")
         time.sleep(seconds)
         self.hold("shift", False)
-        time.sleep(0.8)
+        self.wait(0.8)
 
-    def has(self, times):
-        """Whether the app has the `x` and this many times the word."""
+    def has(self, *texts):
+        """Whether the app has the `x` and these texts."""
         def copied():
             self.press("ctrl+a", "ctrl+c")
-            time.sleep(0.6)
-            return self.items()[0].strip() == "x" + self.word * times
+            self.wait(0.6)
+            return self.items()[0].strip() == "x" + "".join(texts)
         return self.becomes(copied, 5)
 
-    def pastes(self, name, times=1, act=None, expected=None):
+    def take_turns(self, times, act, then=lambda: None):
+        """Chooses the two items in turn, because with only one nobody would see a paste of the item before."""
+        texts = []
+        for turn in range(1, times + 1):
+            act(turn % 2)
+            then()
+            texts.append([OTHER, self.word][turn % 2])
+        return texts
+
+    def pastes(self, name, times=1, act=None):
         self.place()
-        for _ in range(times):
-            (act or self.choose)()
-        self.report(name, self.has(times if expected is None else expected))
+        self.report(name, self.has(*self.take_turns(times, act or self.choose)))
+
+    def pastes_into_terminal(self, name, times, act):
+        self.app(GEDIT)
+        self.place()
+        self.machine.try_shell("rm /tmp/terminal.txt")
+        self.app("gnome-terminal --wait -- sh -c 'cat > /tmp/terminal.txt'")
+        texts = self.take_turns(times, act, lambda: self.press("enter"))
+        self.wait(0.5)
+        self.report(name, self.shell("cat /tmp/terminal.txt").split("\n") == texts)
 
     # The steps
 
@@ -126,7 +152,9 @@ class PasteCheck(Check):
     def settings_page(self):
         self.report("no helper runs while the setting is off", not self.helper())
         self.app(GEDIT)
-        self.pastes("and nothing is pasted", expected=0)
+        self.place()
+        self.choose()
+        self.report("and nothing is pasted", self.has())
         self.machine.click(ICON, 13)
         time.sleep(0.8)
         # Settings is the last line of the menu, and the arrow keys stop there.
@@ -141,6 +169,13 @@ class PasteCheck(Check):
         self.machine.screenshot(f"{PROJECT}/target/check/paste-settings.png")
         self.press("alt+f4")
         time.sleep(1.5)
+
+    def next_login(self):
+        self.log_in("wayland")
+        self.prepare_apps()
+        self.report("the helper runs from the next login on", len(self.helper()) == 1)
+        self.app(GEDIT)
+        self.pastes("and it pastes")
 
     def rights(self):
         helper, = self.helper()
@@ -157,7 +192,7 @@ class PasteCheck(Check):
         self.place()
         self.choose()
         self.shell(press.format("sudo -u nobody"))
-        self.report("another account cannot paste", self.has(1))
+        self.report("another account cannot paste", self.has(self.word))
         self.press("ctrl+end")
         self.shell(press.format("env"))
         # Taking all text for the check above left it on the clipboard.
@@ -167,14 +202,15 @@ class PasteCheck(Check):
     def ways(self):
         self.app(GEDIT)
         self.pastes("the popup pastes into gedit, 100 times", 100)
-        self.pastes("the bar menu pastes", 3, self.choose_in_bar)
-        self.pastes("Shift Enter pastes as soon as Shift is up", 3, lambda: self.choose_with_shift(0.4))
+        self.pastes("the bar menu pastes into gedit, 100 times", 100, self.choose_in_bar)
+        self.pastes("Shift Enter pastes as soon as Shift is up", 3, self.choose_with_shift)
         self.place()
-        self.choose_with_shift(1.6)
+        self.choose_with_shift(seconds=1.6)
         self.press("ctrl+v")
-        self.report("a key held for too long only copies", self.has(1))
+        self.report("a key held for too long only copies", self.has(self.word))
         for name, layouts, steps, key, fits in LAYOUTS:
-            for way, act in (("popup", lambda: self.choose(key)), ("bar menu", lambda: self.choose_in_bar(ICON_BESIDE_LAYOUT))):
+            for way, act in (("popup", lambda: self.choose(open_key=key)),
+                             ("bar menu", lambda: self.choose_in_bar(icon=ICON_BESIDE_LAYOUT))):
                 self.place()
                 self.use_layouts(*layouts)
                 self.hold("super", True)
@@ -185,7 +221,7 @@ class PasteCheck(Check):
                 self.use_layouts("us")
                 if not fits:
                     self.press("ctrl+v")
-                self.report(f"the {way} {'pastes' if fits else 'only copies'} with {name}", self.has(1))
+                self.report(f"the {way} {'pastes' if fits else 'only copies'} with {name}", self.has(self.word))
 
     def use_layouts(self, *names):
         """The first one gets active."""
@@ -200,20 +236,27 @@ class PasteCheck(Check):
             self.pastes(f"the bar menu pastes into {name}", 3, self.choose_in_bar)
         self.app(SILENT)
         self.pastes("the popup pastes into an app that does not name itself, 100 times", 100)
+        self.pastes_into_terminal("the popup pastes into GNOME's terminal, 100 times", 100, self.choose)
+        self.pastes_into_terminal("the bar menu pastes into GNOME's terminal, 100 times", 100, self.choose_in_bar)
+        self.on_busy_pc()
+        self.app(GEDIT)
         self.place()
-        self.app("gnome-terminal --wait -- sh -c 'cat > /tmp/terminal.txt'")
-        self.machine.type("x")
-        self.choose()
-        self.choose_in_bar()
-        self.press("enter")
-        time.sleep(0.5)
-        self.report("both paste into GNOME's terminal", self.shell("cat /tmp/terminal.txt") == "x" + self.word * 2)
         self.machine.try_shell("systemctl --user stop app")
         time.sleep(1)
         self.choose()
         self.app(GEDIT)
         self.press("ctrl+a", "x", "ctrl+v")
-        self.report("with no window the item is on the clipboard", self.has(1))
+        self.report("with no window the item is on the clipboard", self.has(self.word))
+
+    def on_busy_pc(self):
+        """With twice as much work as the machine has processors, GNOME handles keys and copies much later."""
+        for number in range(8):
+            self.shell(f"systemd-run --user --quiet --collect --unit=work{number} sh -c 'while :; do :; done'")
+        self.pace = 3
+        self.pastes_into_terminal("the popup pastes on a busy PC, 40 times", 40, self.choose)
+        self.pastes_into_terminal("the bar menu pastes on a busy PC, 40 times", 40, self.choose_in_bar)
+        self.pace = 1
+        self.shell("systemctl --user stop 'work*'")
 
     def ends(self, package):
         def renewed(change):
@@ -242,6 +285,7 @@ class PasteCheck(Check):
         self.prepare_apps()
         self.machine.send(CONTROLS)
         self.settings_page()
+        self.next_login()
         self.rights()
         self.ways()
         self.apps()

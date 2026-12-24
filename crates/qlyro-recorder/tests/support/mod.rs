@@ -20,6 +20,7 @@ const PART: usize = 256 * 1024;
 
 pub struct Session {
     pub display: String,
+    pub kind: &'static str,
     server: Child,
     recorder: Option<Child>,
     folder: tempfile::TempDir,
@@ -46,6 +47,7 @@ impl Session {
         output.read_line(&mut number).unwrap();
         Self {
             display: format!(":{}", number.trim()),
+            kind: "x11",
             server,
             recorder: None,
             folder: tempfile::tempdir().unwrap(),
@@ -62,7 +64,7 @@ impl Session {
         let mut command = Command::new(env!("CARGO_BIN_EXE_qlyro-recorder"));
         command
             .env("DISPLAY", &self.display)
-            .env("XDG_SESSION_TYPE", "x11")
+            .env("XDG_SESSION_TYPE", self.kind)
             .env("XDG_DATA_HOME", self.folder.path())
             .env_remove("XAUTHORITY")
             .stdout(Stdio::piped());

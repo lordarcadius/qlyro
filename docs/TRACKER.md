@@ -68,9 +68,9 @@ The names are the checks of `tools/session/check_window.py`, which uses the wind
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 27 | Auto-paste, with the right shortcut in terminals | testing | pass | pass | `tools/session/check_paste.py` on X11 and `tools/package/check_paste.py` on Wayland, both with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer and with other layouts. `finds_the_key_in_the_layout_in_use`, `knows_if_the_usual_key_types_v`, `knows_two_commands`, `obeys_only_the_person_at_the_screen` |
+| 27 | Auto-paste, with the right shortcut in terminals | testing | pass | pass | `tools/session/check_paste.py` on X11 and `tools/package/check_paste.py` on Wayland, both with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer and with other layouts. `finds_the_key_in_the_layout_in_use`, `knows_if_the_usual_key_types_v`, `knows_two_commands`, `obeys_only_the_person_at_the_screen`, `on_wayland_it_answers_once_gnome_took_a_picked_item_over` |
 
-On Wayland, 100 of 100 pastes arrived in gedit, and 100 of 100 in an app that does not name itself.
+On Wayland, each of these runs of 100 pastes, with two items in turn, arrived in full: gedit and GNOME Terminal, both from the popup and the bar menu, and an app that does not name itself, from the popup. On a machine with twice as much work as processors, 80 of 80 arrived in GNOME Terminal.
 
 ## Stage 5, the package
 

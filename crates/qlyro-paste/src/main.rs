@@ -19,8 +19,8 @@ const SHIFT: KeyCode = KeyCode::KEY_LEFTSHIFT;
 const V: KeyCode = KeyCode::KEY_V;
 /// Systemd writes here who sits at the screen. The bus could tell too, but its address comes from the caller.
 const SEAT: &str = "/run/systemd/seats/seat0";
-/// GNOME looks at the held keys only some time after the letter came. If Ctrl is up by then, it types a `v`.
-const HOLD: Duration = Duration::from_millis(50);
+/// GNOME looks at the held keys only when it handles the letter, late on a busy PC. If Ctrl is up by then, it types `v`.
+const HOLD: Duration = Duration::from_millis(150);
 
 fn main() -> io::Result<()> {
     let keys: AttributeSet<KeyCode> = [CTRL, SHIFT, V].into_iter().collect();

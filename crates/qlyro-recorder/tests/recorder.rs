@@ -1,6 +1,6 @@
 mod support;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use qlyro_core::{Format, Kind, TEXT, URI_LIST};
 use support::{Copy, Session, paste, paste_after_a_stall, settle, wait_until};
@@ -499,6 +499,31 @@ fn puts_a_picked_item_on_the_clipboard() {
     let newest = session.items()[0].id;
     wait_until("the newest copy", || {
         session.store().current().unwrap() == Some(newest)
+    });
+}
+
+#[test]
+fn on_wayland_it_answers_once_gnome_took_a_picked_item_over() {
+    let mut session = Session::new();
+    session.kind = "wayland";
+    session.start_recorder();
+    let app = session.app();
+    app.copy_text("picked");
+    let picked = session.wait_for_items(1)[0].id;
+    app.copy_text("newer");
+    session.wait_for_items(2);
+
+    std::thread::scope(|scope| {
+        let answer = scope.spawn(|| session.ask(&format!("copy {picked}")));
+        wait_until("the picked item", || {
+            session.store().current().unwrap() == Some(picked)
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!answer.is_finished());
+        let asked = Instant::now();
+        assert!(paste(&session.display, "TARGETS").is_some());
+        assert_eq!(answer.join().unwrap(), "ok");
+        assert!(asked.elapsed() < Duration::from_millis(500));
     });
 }
 

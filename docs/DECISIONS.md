@@ -21,7 +21,8 @@ Each settled choice and the reason for it. Dates are when it was decided.
   - It knows two commands, `Ctrl+V` and `Ctrl+Shift+V`, and works only for the person who sits at the screen.
 - **What this means for safety:** any program that you run can use the helper to press the paste shortcut, also in a terminal. It cannot choose another key. This is less than X11 allows to every program.
 - **It runs only on Wayland and only while the setting is on.** It ends with the app. A new keyboard takes GNOME a moment to notice, so starting it for each paste would be slow.
-- **It holds the keys for 50 ms.** Without a pause, GNOME typed a `v` in 40 of 40 tries. With 10 ms, 40 of 40 pastes arrived, also with all processors busy.
+- **It holds the keys for 150 ms.** GNOME looks at Ctrl only when it handles the `v`. Without a pause it typed a `v` in 40 of 40 tries. On a PC with twice as much work as processors it did so in 18 of 60 with 50 ms, 1 of 45 with 100 ms and 0 of 200 with 150 ms. A longer hold could catch the next letter that the person types.
+- **The recorder answers "copied" only after GNOME asked for the formats of the item.** Before that, Wayland apps still get the copy before it. Without this, 4 of 270 pastes from the bar menu into GNOME Terminal were lost.
 - **The popup stays until Shift, Ctrl, Alt and Super are up,** because a Wayland app sees held keys only while it has the keyboard. After a second the popup closes and the item is only copied.
 - **It waits for the app behind the popup, at most 0.3 seconds.** The accessibility service or XWayland names the app. One that is not named gets `Ctrl+V` after that time.
 - **Only the installed app starts it.** Its keys go to the real screen even if a test runs in a hidden session. So pasting on Wayland is tested in the virtual machine.

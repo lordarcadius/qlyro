@@ -1,4 +1,5 @@
 use std::io::{Read, Write};
+use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -32,6 +33,9 @@ pub struct Recorder {
     emptied: Option<(Instant, Timestamp)>,
     offer: Option<Offer>,
     transfers: Transfers,
+    on_wayland: bool,
+    /// Until GNOME asks for the formats of a picked item, Wayland apps still get the copy before it.
+    untaken: Option<Sender<()>>,
 }
 
 impl Recorder {
@@ -40,17 +44,20 @@ impl Recorder {
         let x = X::connect()?;
         let window = x.window()?;
         x.watch_clipboard(window)?;
+        let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
         Ok(Self {
             x,
             window,
             saver,
             captures: Vec::new(),
             newest,
-            shows_leftovers: std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "x11"),
+            shows_leftovers: session == "x11",
             empty: false,
             emptied: None,
             offer: None,
             transfers: Transfers::default(),
+            on_wayland: session == "wayland",
+            untaken: None,
         })
     }
 
@@ -105,6 +112,10 @@ impl Recorder {
             Event::PropertyNotify(e) => self.transfers.part_taken(&self.x, e.window, e.atom)?,
             Event::SelectionRequest(e) => {
                 self.transfers.answer(&self.x, self.offer.as_ref(), e)?;
+                if e.target == self.x.targets {
+                    self.x.conn.flush()?;
+                    self.untaken = None;
+                }
             }
             // The message can be about an earlier loss, from before the recorder took it back.
             Event::SelectionClear(_) if self.clipboard_owner()? != self.window => self.offer = None,
@@ -233,10 +244,13 @@ impl Recorder {
                 } => {
                     self.make_way()?;
                     if self.take_clipboard(formats, x11rb::CURRENT_TIME)? {
+                        let (untaken, taken_over) = channel();
+                        self.untaken = self.on_wayland.then_some(untaken);
                         self.saver.send(Job::Picked {
                             copied: self.newest,
                             picked,
                             app,
+                            taken_over,
                         })?;
                     } else {
                         let _ = app.write_all(b"no\n");
