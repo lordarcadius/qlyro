@@ -1,13 +1,14 @@
 //! A private X server, the real recorder, and a small app that copies and pastes.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use qlyro_core::{Format, Item, Settings, Store};
+use qlyro_core::{Format, Item, RECORDER_SOCKET, Settings, Store};
 use x11rb::CURRENT_TIME;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
@@ -98,6 +99,16 @@ impl Session {
         store.save_settings(&settings).unwrap();
     }
 
+    /// Sends one line to the recorder, as the app does, and returns the answer.
+    pub fn ask(&self, line: &str) -> String {
+        let socket = self.folder.path().join("qlyro").join(RECORDER_SOCKET);
+        let mut recorder = UnixStream::connect(socket).unwrap();
+        writeln!(recorder, "{line}").unwrap();
+        let mut answer = String::new();
+        recorder.read_to_string(&mut answer).unwrap();
+        answer.trim_end().into()
+    }
+
     pub fn app(&self) -> App {
         App::start(&self.display)
     }
@@ -121,7 +132,7 @@ impl Session {
     }
 
     pub fn formats(&self, item: &Item) -> Vec<Format> {
-        self.store().formats(item.copied).unwrap().unwrap()
+        self.store().formats(item.id).unwrap().unwrap()
     }
 }
 

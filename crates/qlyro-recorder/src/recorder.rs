@@ -1,8 +1,8 @@
-use std::io::Read;
+use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use qlyro_core::now_micros;
+use qlyro_core::{Format, now_micros};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
@@ -12,7 +12,7 @@ use x11rb::protocol::xproto::{ConnectionExt as _, Property, Timestamp, Window};
 use crate::capture::Capture;
 use crate::history::Copied;
 use crate::offer::{Offer, Transfers};
-use crate::saver::{Job, Saver};
+use crate::saver::{Job, Loaded, Saver};
 use crate::x::X;
 
 /// GNOME offers what it kept of a closed app's copy within this time.
@@ -206,19 +206,50 @@ impl Recorder {
     fn put_back(&mut self) -> Result<()> {
         let mut signals = [0; 16];
         while matches!(self.saver.wake.read(&mut signals), Ok(1..)) {}
-        while let Ok(saved) = self.saver.results.try_recv() {
-            if saved.newest != self.newest {
-                continue;
-            }
-            // The X server ignores this if another app copied something after `time`.
-            self.x
-                .conn
-                .set_selection_owner(self.window, self.x.clipboard, saved.time)?;
-            if self.clipboard_owner()? == self.window {
-                self.offer = Some(Offer::new(&self.x, saved.formats)?);
+        while let Ok(loaded) = self.saver.results.try_recv() {
+            match loaded {
+                Loaded::PutBack(saved) if saved.newest != self.newest => {}
+                // The X server ignores this if another app copied something after `time`.
+                Loaded::PutBack(saved) => {
+                    self.take_clipboard(saved.formats, saved.time)?;
+                }
+                Loaded::Pick {
+                    formats,
+                    picked,
+                    mut app,
+                } => {
+                    self.make_way()?;
+                    let taken = self.take_clipboard(formats, x11rb::CURRENT_TIME)?;
+                    if taken {
+                        let copied = self.newest;
+                        self.saver.send(Job::Picked { copied, picked })?;
+                    }
+                    let _ = app.write_all(if taken { b"ok\n" } else { b"no\n" });
+                }
             }
         }
         Ok(())
+    }
+
+    /// Ends what is still going on for earlier copies, so that:
+    /// - none of them is read from the recorder itself
+    /// - none of them is put back over the picked item
+    fn make_way(&mut self) -> Result<()> {
+        self.newest = now_micros().max(self.newest + 1);
+        self.emptied = None;
+        self.captures.iter_mut().for_each(Capture::supersede);
+        self.finish_captures()
+    }
+
+    fn take_clipboard(&mut self, formats: Vec<Format>, time: Timestamp) -> Result<bool> {
+        self.x
+            .conn
+            .set_selection_owner(self.window, self.x.clipboard, time)?;
+        let taken = self.clipboard_owner()? == self.window;
+        if taken {
+            self.offer = Some(Offer::new(&self.x, formats)?);
+        }
+        Ok(taken)
     }
 
     fn clipboard_owner(&self) -> Result<Window> {

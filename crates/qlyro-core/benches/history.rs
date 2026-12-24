@@ -142,4 +142,20 @@ fn main() {
             times[ROUNDS - 1]
         );
     }
+
+    store.set_pinned(500, true).unwrap();
+    let mut time = |label: &str, step: &mut dyn FnMut(&mut Store)| {
+        let begin = Instant::now();
+        step(&mut store);
+        println!("{label:<26} {:>8.2?}", begin.elapsed());
+    };
+    time("first page", &mut |s| drop(s.unpinned(i64::MAX, 50)));
+    time("position of the oldest", &mut |s| drop(s.position(0)));
+    time("clear all", &mut |s| s.remove_unpinned().unwrap());
+    time("first page after a clear", &mut |s| {
+        drop(s.unpinned(i64::MAX, 50))
+    });
+    time("undo the clear", &mut |s| s.undo_remove().unwrap());
+    time("clear all again", &mut |s| s.remove_unpinned().unwrap());
+    time("delete for good", &mut |s| s.purge_removed().unwrap());
 }

@@ -466,3 +466,73 @@ fn only_one_recorder_runs() {
     let second = session.command().output().unwrap();
     assert!(!second.status.success());
 }
+
+#[test]
+fn puts_a_picked_item_on_the_clipboard() {
+    let session = Session::recording();
+    let app = session.app();
+    let formats: [(&str, &[u8]); 2] = [("UTF8_STRING", b"cell"), ("text/html", b"<b>cell</b>")];
+    app.copy(Copy::of(&formats));
+    let picked = session.wait_for_items(1)[0].id;
+    app.copy_text("newer");
+    session.wait_for_items(2);
+
+    assert_eq!(session.ask(&format!("copy {picked}")), "ok");
+    assert_eq!(paste(&session.display, TEXT).unwrap(), b"cell");
+    let html = paste(&session.display, "text/html").unwrap();
+    assert_eq!(html, b"<b>cell</b>");
+    wait_until("the current item", || {
+        session.store().current().unwrap() == Some(picked)
+    });
+    assert_eq!(session.texts(), ["newer", "cell"]);
+
+    assert_eq!(session.ask(&format!("copy-plain {picked}")), "ok");
+    assert_eq!(paste(&session.display, TEXT).unwrap(), b"cell");
+    assert_eq!(paste(&session.display, "text/html"), None);
+
+    session.store().remove(picked).unwrap();
+    assert_eq!(session.ask(&format!("copy {picked}")), "gone");
+    assert_eq!(session.ask("copy 99"), "gone");
+    assert_eq!(session.ask("delete 1"), "unknown");
+    app.copy_text("the last one");
+    session.wait_for_items(2);
+    let newest = session.items()[0].id;
+    wait_until("the newest copy", || {
+        session.store().current().unwrap() == Some(newest)
+    });
+}
+
+#[test]
+fn a_copy_on_its_way_does_not_replace_a_picked_item() {
+    let session = Session::recording();
+    let app = session.app();
+    app.copy_text("picked");
+    let picked = session.wait_for_items(1)[0].id;
+    let large = "x".repeat(2_000_000);
+    let formats: [(&str, &[u8]); 2] = [("UTF8_STRING", large.as_bytes()), ("text/html", b"<b>")];
+    app.copy(Copy::of(&formats).slowly(Duration::from_millis(60)));
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(session.items().len(), 1);
+
+    assert_eq!(session.ask(&format!("copy {picked}")), "ok");
+    let items = session.wait_for_items(2);
+    assert_eq!(session.formats(&items[0]), [format(TEXT, large.as_bytes())]);
+    settle();
+    assert_eq!(paste(&session.display, TEXT).unwrap(), b"picked");
+    assert_eq!(session.store().current().unwrap(), Some(picked));
+}
+
+#[test]
+fn a_closing_app_does_not_replace_a_picked_item() {
+    let session = Session::recording();
+    let app = session.app();
+    app.copy_text("picked");
+    let picked = session.wait_for_items(1)[0].id;
+    app.copy_text("the app's last copy");
+    session.wait_for_items(2);
+    app.close();
+    assert_eq!(session.ask(&format!("copy {picked}")), "ok");
+    settle();
+    assert_eq!(paste(&session.display, TEXT).unwrap(), b"picked");
+    assert_eq!(session.store().current().unwrap(), Some(picked));
+}

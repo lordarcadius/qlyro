@@ -6,10 +6,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use anyhow::Result;
-use qlyro_core::{Store, now_micros};
+use qlyro_core::{Format, Store, now_micros};
 use x11rb::protocol::xproto::Timestamp;
 
-use crate::history::{Copied, History, PutBack};
+use crate::history::{Copied, History, Picked, PutBack};
 
 /// How long a changed setting can go unnoticed.
 const MAX_WAIT: Duration = Duration::from_secs(60);
@@ -18,13 +18,37 @@ pub enum Job {
     Started(i64),
     Copied(Copied),
     PasswordCopied(i64),
-    Emptied { newest: i64, time: Timestamp },
+    Emptied {
+        newest: i64,
+        time: Timestamp,
+    },
+    /// The person picked an item in the app, which waits for an answer.
+    Load {
+        id: i64,
+        plain: bool,
+        app: UnixStream,
+    },
+    /// The picked item is on the clipboard since `copied`.
+    Picked {
+        copied: i64,
+        picked: Picked,
+    },
+}
+
+/// Formats for the clipboard, read from the history.
+pub enum Loaded {
+    PutBack(PutBack),
+    Pick {
+        formats: Vec<Format>,
+        picked: Picked,
+        app: UnixStream,
+    },
 }
 
 /// Does all disk work on its own thread, because it can stall longer than the time between copies.
 pub struct Saver {
-    jobs: Sender<Job>,
-    pub results: Receiver<PutBack>,
+    pub jobs: Sender<Job>,
+    pub results: Receiver<Loaded>,
     /// Readable when `results` has something.
     pub wake: UnixStream,
     max_copy_mb: Arc<AtomicU32>,
@@ -62,7 +86,7 @@ impl Saver {
 fn run(
     mut history: History,
     jobs: Receiver<Job>,
-    results: Sender<PutBack>,
+    results: Sender<Loaded>,
     mut waker: UnixStream,
     max_copy_mb: &AtomicU32,
 ) {
@@ -77,15 +101,20 @@ fn run(
         }
         let result = match jobs.recv_timeout(wait.unwrap_or(MAX_WAIT).min(MAX_WAIT)) {
             Ok(Job::Started(copied)) => history.started(copied).map(|()| None),
-            Ok(Job::Copied(copy)) => history.copied(copy),
+            Ok(Job::Copied(copy)) => history.copied(copy).map(|back| back.map(Loaded::PutBack)),
             Ok(Job::PasswordCopied(copied)) => history.password_copied(copied).map(|()| None),
-            Ok(Job::Emptied { newest, time }) => history.emptied(newest, time),
+            Ok(Job::Emptied { newest, time }) => {
+                let back = history.emptied(newest, time);
+                back.map(|back| back.map(Loaded::PutBack))
+            }
+            Ok(Job::Load { id, plain, app }) => load(&history, id, plain, app),
+            Ok(Job::Picked { copied, picked }) => history.picked(copied, picked).map(|()| None),
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
         };
         match result {
-            Ok(Some(put_back)) => {
-                if results.send(put_back).is_err() || waker.write_all(&[1]).is_err() {
+            Ok(Some(loaded)) => {
+                if results.send(loaded).is_err() || waker.write_all(&[1]).is_err() {
                     return;
                 }
             }
@@ -93,4 +122,16 @@ fn run(
             Err(error) => eprintln!("cannot save or read a copy: {error}"),
         }
     }
+}
+
+fn load(history: &History, id: i64, plain: bool, mut app: UnixStream) -> Result<Option<Loaded>> {
+    let Some((formats, picked)) = history.load(id, plain)? else {
+        let _ = app.write_all(b"gone\n");
+        return Ok(None);
+    };
+    Ok(Some(Loaded::Pick {
+        formats,
+        picked,
+        app,
+    }))
 }

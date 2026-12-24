@@ -105,15 +105,38 @@ impl Clip {
 
     pub(crate) fn searchable_text(&self) -> String {
         match self.kind {
-            Kind::Image => String::new(),
+            Kind::Image => imagesize::blob_size(self.main())
+                .map(|size| format!("{} × {}", size.width, size.height))
+                .unwrap_or_default(),
             Kind::Text => start_of(self.main()).into_owned(),
-            Kind::Files => start_of(self.main())
-                .lines()
-                .map(|line| decode_percent(line.strip_prefix("file://").unwrap_or(line)))
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Kind::Files => file_paths(&start_of(self.main())),
         }
     }
+}
+
+/// Leaves only the plain text of a copy. A copy without text stays as it is.
+pub fn only_text(formats: Vec<Format>) -> Vec<Format> {
+    let find = |name: &str| {
+        formats
+            .iter()
+            .find(|f| f.name == name && !f.data.is_empty())
+    };
+    let text = match (find(TEXT), find(URI_LIST)) {
+        (Some(text), _) => text.data.clone(),
+        (None, Some(files)) => file_paths(&String::from_utf8_lossy(&files.data)).into_bytes(),
+        (None, None) => return formats,
+    };
+    vec![Format {
+        name: TEXT.into(),
+        data: text,
+    }]
+}
+
+fn file_paths(list: &str) -> String {
+    list.lines()
+        .map(|line| decode_percent(line.strip_prefix("file://").unwrap_or(line)))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn start_of(data: &[u8]) -> Cow<'_, str> {
@@ -186,6 +209,20 @@ mod tests {
             "file:///home/a/My%20File%e2%82%b9.txt\r\n".as_bytes(),
         )]);
         assert_eq!(files.unwrap().searchable_text(), "/home/a/My File₹.txt");
+    }
+
+    #[test]
+    fn only_text_leaves_the_plain_text_or_the_paths() {
+        let format = |name: &str, data: &str| Format {
+            name: name.into(),
+            data: data.into(),
+        };
+        let rich = vec![format("text/html", "<b>a</b>"), format(TEXT, "a")];
+        assert_eq!(only_text(rich), [format(TEXT, "a")]);
+        let files = vec![format(URI_LIST, "file:///a%20b\r\nfile:///c\r\n")];
+        assert_eq!(only_text(files), [format(TEXT, "/a b\n/c")]);
+        let picture = vec![format("image/png", "x")];
+        assert_eq!(only_text(picture.clone()), picture);
     }
 
     #[test]

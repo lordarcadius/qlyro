@@ -3,9 +3,9 @@ use std::fmt;
 use std::path::Path;
 
 use regex::bytes::RegexBuilder;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
-use crate::store::{Item, connect};
+use crate::store::{Item, NOT_REMOVED, connect};
 use crate::words::{self, Words};
 
 /// The index holds groups of three characters, so it cannot find anything shorter.
@@ -149,14 +149,14 @@ impl Search {
                 Match::Whole => hits.add(self.item(row.get(0)?)?, false),
                 Match::Words if with_all_words.len() < hits.limit => {
                     // Read now, because the item can be gone once the scan ends.
-                    with_all_words.push(self.item(row.get(0)?)?);
+                    with_all_words.extend(self.item(row.get(0)?)?);
                 }
                 _ => {}
             }
         }
         for item in with_all_words {
             if !hits.full() {
-                hits.add(item, false);
+                hits.add(Some(item), false);
             }
         }
         Ok(())
@@ -174,10 +174,12 @@ impl Search {
         Ok(())
     }
 
-    fn item(&self, copied: i64) -> Result<Item> {
-        let sql = format!("SELECT {} FROM items WHERE copied = ?1", Item::columns());
+    /// Returns `None` for an item whose removal can still be undone.
+    fn item(&self, copied: i64) -> Result<Option<Item>> {
+        let columns = Item::columns();
+        let sql = format!("SELECT {columns} FROM items WHERE copied = ?1 AND {NOT_REMOVED}");
         let mut query = self.db.prepare_cached(&sql)?;
-        Ok(query.query_row([copied], Item::from_row)?)
+        Ok(query.query_row([copied], Item::from_row).optional()?)
     }
 
     fn find_all_words(&self, parts: &[&str], hits: &mut Hits) -> Result<()> {
@@ -295,8 +297,8 @@ impl Hits {
         self.list.len() >= self.limit
     }
 
-    fn add(&mut self, item: Item, near: bool) {
-        if self.seen.insert(item.id) {
+    fn add(&mut self, item: Option<Item>, near: bool) {
+        if let Some(item) = item.filter(|item| self.seen.insert(item.id)) {
             self.list.push(Hit { item, near });
         }
     }
@@ -480,6 +482,24 @@ mod tests {
         assert!(find("keybaord").is_empty());
         history.copy("notebook");
         assert_eq!(find("notebok").len(), 1);
+    }
+
+    #[test]
+    fn finds_pinned_items_after_a_clear_but_no_removed_ones() {
+        let mut history = History::new(&["pinned address", "removed address", "address"]);
+        history.store.set_pinned(1, true).unwrap();
+        history.store.remove(2).unwrap();
+        let options = SearchOptions {
+            case_sensitive: true,
+            ..SearchOptions::default()
+        };
+        let both = exact(&["address", "pinned address"]);
+        assert_eq!(history.find("address"), both);
+        assert_eq!(history.find("ad"), both);
+        assert_eq!(history.find_with("address", options), both);
+        history.store.clear().unwrap();
+        assert_eq!(history.find("address"), exact(&["pinned address"]));
+        assert_eq!(history.find("adress"), near(&["pinned address"]));
     }
 
     #[test]

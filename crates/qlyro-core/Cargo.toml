@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 blake3 = "1.8.9"
+imagesize = "0.15.0"
 regex = "1.13.2"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 

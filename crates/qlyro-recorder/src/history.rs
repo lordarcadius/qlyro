@@ -1,5 +1,5 @@
 use anyhow::Result;
-use qlyro_core::{Clip, Format, Store, TEXT};
+use qlyro_core::{Clip, Format, Store, TEXT, only_text};
 use x11rb::protocol::xproto::Timestamp;
 
 use crate::formats::KEPT_TEXT_BYTES;
@@ -30,6 +30,12 @@ pub struct PutBack {
     pub formats: Vec<Format>,
 }
 
+/// An item the person picked in the app, while it is on its way to the clipboard.
+pub struct Picked {
+    id: i64,
+    prints: Prints,
+}
+
 /// The latest copy, remembered to recognise what GNOME offers after its app closes.
 struct Last {
     copied: i64,
@@ -40,7 +46,8 @@ struct Last {
 /// What became of a copy. If it was not saved, what GNOME keeps of it is not saved either.
 #[derive(PartialEq)]
 enum State {
-    Saved,
+    /// With the id of its item. A copy that was not worth an item has none.
+    Saved(Option<i64>),
     /// A password or a private copy.
     Secret,
     TooLarge,
@@ -148,18 +155,40 @@ impl History {
                 self.remember(copy.copied, State::TooLarge, prints)?;
             } else if self.is_newest(copy.copied) {
                 self.last = None;
+                self.store.set_current(None)?;
             }
             return Ok(None);
         };
-        self.remember(copy.copied, State::Saved, prints)?;
+        // Before the save, so that the copy does not count as a secret if the save is interrupted.
+        self.remember(copy.copied, State::Saved(None), prints)?;
         // A leftover is not always recognised: it can be read late, or trimmed before a restart.
         let clip = if copy.cut_short || may_be_leftover {
             clip.cut_short()
         } else {
             clip
         };
-        self.store.save(clip, copy.copied)?;
+        let id = self.store.save(clip, copy.copied)?;
+        if let Some(last) = self.last.as_mut().filter(|last| last.copied == copy.copied) {
+            last.state = State::Saved(id);
+            self.store.set_current(id)?;
+        }
         Ok(None)
+    }
+
+    /// Reads an item for the clipboard. Returns `None` when it is gone.
+    pub fn load(&self, id: i64, plain: bool) -> Result<Option<(Vec<Format>, Picked)>> {
+        let Some(formats) = self.store.formats(id)? else {
+            return Ok(None);
+        };
+        let formats = if plain { only_text(formats) } else { formats };
+        let prints = Prints::new(&formats);
+        Ok(Some((formats, Picked { id, prints })))
+    }
+
+    /// The picked item took the clipboard at `copied`.
+    pub fn picked(&mut self, copied: i64, picked: Picked) -> Result<()> {
+        self.remember(copied, State::Saved(Some(picked.id)), picked.prints)?;
+        Ok(self.store.set_current(Some(picked.id))?)
     }
 
     /// The clipboard became empty after the copy `newest`.
@@ -181,6 +210,9 @@ impl History {
             // A public copy says nothing about a newer one that is still on its way.
             if secret || copied >= self.started {
                 self.store.set_last_was_secret(secret)?;
+            }
+            if !matches!(state, State::Saved(_)) {
+                self.store.set_current(None)?;
             }
             self.settled = copied;
             self.last = Some(Last {
@@ -214,16 +246,16 @@ impl History {
         if self.store.last_was_secret()? {
             return Ok(false);
         }
-        let Some(newest) = self.store.recent(1)?.pop() else {
+        let Some(id) = self.store.current()? else {
             return Ok(false);
         };
-        let saved = self.store.formats(newest.copied)?.unwrap_or_default();
+        let saved = self.store.formats(id)?.unwrap_or_default();
         let saved = Prints::new(&saved);
         let is_leftover = saved.has_leftover(prints);
         if is_leftover {
             self.last = Some(Last {
-                copied: newest.copied,
-                state: State::Saved,
+                copied: 0,
+                state: State::Saved(Some(id)),
                 prints: saved,
             });
         }
@@ -231,11 +263,10 @@ impl History {
     }
 
     fn put_back(&self, newest: i64, time: Timestamp) -> Result<Option<PutBack>> {
-        let saved = |last: &&Last| last.state == State::Saved;
-        let Some(last) = self.last.as_ref().filter(saved) else {
+        let Some(State::Saved(Some(id))) = self.last.as_ref().map(|last| &last.state) else {
             return Ok(None);
         };
-        let formats = self.store.formats(last.copied)?;
+        let formats = self.store.formats(*id)?;
         Ok(formats.map(|formats| PutBack {
             newest,
             time,
@@ -362,7 +393,7 @@ mod tests {
                 ..copy(2, &spaced[..1])
             })
             .unwrap();
-        assert_eq!(history.store.formats(2).unwrap().unwrap().len(), 2);
+        assert_eq!(history.store.formats(1).unwrap().unwrap().len(), 2);
     }
 
     #[test]
@@ -472,7 +503,7 @@ mod tests {
         history.copied(from_app(1, &RICH)).unwrap();
         let back = history.copied(from_app(2, &RICH[..1])).unwrap();
         assert!(back.is_none());
-        assert_eq!(history.store.formats(2).unwrap().unwrap().len(), 1);
+        assert_eq!(history.store.formats(1).unwrap().unwrap().len(), 1);
         history.password_copied(3).unwrap();
         history.copied(from_app(4, &[(TEXT, "public")])).unwrap();
         assert_eq!(texts(&history), ["public", "cell"]);
@@ -492,6 +523,41 @@ mod tests {
         assert_eq!(texts(&history).len(), 1);
     }
 
+    fn pick(history: &mut History, copied: i64, id: i64) {
+        let (_, picked) = history.load(id, false).unwrap().unwrap();
+        history.picked(copied, picked).unwrap();
+    }
+
+    #[test]
+    fn a_copy_saved_after_a_pick_does_not_become_the_current_one() {
+        let (_dir, mut history) = history();
+        history.copied(copy(1, &RICH)).unwrap();
+        history.copied(copy(2, &[(TEXT, "other")])).unwrap();
+        pick(&mut history, 5, 1);
+        history.copied(copy(3, &[(TEXT, "slow")])).unwrap();
+        assert_eq!(texts(&history), ["slow", "other", "cell"]);
+        assert_eq!(history.store.current().unwrap(), Some(1));
+        history.password_copied(6).unwrap();
+        assert_eq!(history.store.current().unwrap(), None);
+    }
+
+    #[test]
+    fn a_picked_item_is_recognised_after_a_restart() {
+        let (dir, mut history) = history();
+        history.copied(copy(1, &RICH)).unwrap();
+        history.copied(copy(2, &[(TEXT, "other")])).unwrap();
+        pick(&mut history, 3, 1);
+        drop(history);
+        let store = Store::open(&dir.path().join("history.db")).unwrap();
+        let mut history = History::new(store);
+        let mut leftover = copy(4, &RICH[..1]);
+        leftover.at_start = true;
+        let back = history.copied(leftover).unwrap().unwrap();
+        assert_eq!(back.formats.len(), 2);
+        assert_eq!(texts(&history), ["other", "cell"]);
+        assert_eq!(history.store.current().unwrap(), Some(1));
+    }
+
     #[test]
     fn a_leftover_read_after_the_next_copy_keeps_all_formats() {
         let (_dir, mut history) = history();
@@ -499,6 +565,6 @@ mod tests {
         history.copied(copy(3, &[(TEXT, "next")])).unwrap();
         history.copied(copy(2, &RICH[..1])).unwrap();
         assert_eq!(texts(&history), ["next", "cell"]);
-        assert_eq!(history.store.formats(2).unwrap().unwrap().len(), 2);
+        assert_eq!(history.store.formats(1).unwrap().unwrap().len(), 2);
     }
 }
