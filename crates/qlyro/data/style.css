@@ -292,6 +292,9 @@ window.window {
 .setup switch:checked {
     background: @q_accent;
 }
+.setup switch:disabled {
+    opacity: 0.45;
+}
 .setup switch > slider {
     min-width: 22px;
     min-height: 22px;
