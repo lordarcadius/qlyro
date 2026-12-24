@@ -13,6 +13,26 @@ Each settled choice and the reason for it. Dates are when it was decided.
   - If somebody deletes the history folder by hand, the note about the taken keys goes with it. A removal then leaves the notifications on `Super+M` only.
 - **Open, for Vipul to decide before anyone else gets the package:** a licence, and a contact address. The package names none today.
 
+## 2026-12-24: Auto-paste on Wayland
+- **A small helper with admin rights presses the keys.** Vipul approved it. Wayland lets no app press keys in another one, and GNOME's own remote control interface is not meant for apps.
+- **The helper, `qlyro-paste`, can do only this one thing.**
+  - Its virtual keyboard has three keys: Ctrl, Shift and V. The kernel drops every other one.
+  - It gives the admin rights up as soon as it has the keyboard, before it reads anything. Other programs cannot take the keyboard from it.
+  - It knows two commands, `Ctrl+V` and `Ctrl+Shift+V`, and works only for the person who sits at the screen.
+- **What this means for safety:** any program that you run can use the helper to press the paste shortcut, also in a terminal. It cannot choose another key. This is less than X11 allows to every program.
+- **It runs only on Wayland and only while the setting is on.** It ends with the app. A new keyboard takes GNOME a moment to notice, so starting it for each paste would be slow.
+- **It holds the keys for 50 ms.** Without a pause, GNOME typed a `v` in 40 of 40 tries. With 10 ms, 40 of 40 pastes arrived, also with all processors busy.
+- **The popup stays until Shift, Ctrl, Alt and Super are up,** because a Wayland app sees held keys only while it has the keyboard. After a second the popup closes and the item is only copied.
+- **It waits for the app behind the popup, at most 0.3 seconds.** The accessibility service or XWayland names the app. One that is not named gets `Ctrl+V` after that time.
+- **Only the installed app starts it.** Its keys go to the real screen even if a test runs in a hidden session. So pasting on Wayland is tested in the virtual machine.
+- **Known limits:**
+  - If `v` is at another place than usual, such as on Dvorak, the item is only copied. The helper has no other letter.
+  - A terminal that does not name itself gets `Ctrl+V`.
+  - AltGr is not seen on Wayland. If it is held while an item is chosen, the paste can fail.
+
+## 2026-12-24: LibreOffice's private format is not saved
+- **LibreOffice adds a format with its process number to each copy.** If the clipboard has it, LibreOffice pastes its own last copy, whatever the content is. So an older copy brought back into the same LibreOffice pasted the newest one, on X11 and Wayland. Without this format it pastes the right one, with its formatting.
+
 ## 2026-12-24: Stage 4, auto-paste on X11
 - **Pasting is a setting that is off at first,** like "Paste on select" in Clipboard Indicator. It counts for the popup and the bar menu. The Copy button of the window never pastes, because the window stays in front.
 - **The app presses the keys itself, through XTEST,** which X11 allows to every program. No admin rights are needed.
@@ -20,7 +40,6 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **It waits until Shift, Ctrl, Alt, AltGr and Super are up,** because a held key would make another shortcut out of ours. If that or an app takes longer than a second, the item is only copied.
 - **Terminals get `Ctrl+Shift+V`,** by a list of the known ones. All others get `Ctrl+V`.
 - **The key for `v` comes from the keyboard layout in use.** If that has none, such as a Russian one, the key of another layout is pressed, as apps expect.
-- **Wayland is still open.** There the item is only copied, and the page says so. Two ways are possible, and Vipul decides: a small helper with admin rights, or GNOME's own remote control interface, which needs no rights but is not meant for apps.
 - **Known limits:**
   - A terminal inside another app, such as the one in VS Code, gets `Ctrl+V`.
   - Of the terminals on the list, only GNOME Terminal was tested, because the others are not installed here.
@@ -118,4 +137,4 @@ Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only
 - V1 follows the Clipboard Indicator flow as a standalone app. See `PLAN.md`.
 - Claude writes the code in a session. Kronos runs the tests and reviews each stage from stage 1.
 - All work is committed on `main`, without separate branches.
-- The paste helper is not approved yet. It is needed only for stage 4 on Wayland.
+- The paste helper for Wayland needs an approval of its own. Vipul gave it on 2026-12-24.

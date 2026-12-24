@@ -83,6 +83,13 @@ impl Activity {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
 
+    /// The program whose window is active now.
+    pub fn active(&self) -> Option<String> {
+        let recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
+        let active = recent.iter().find(|active| active.until.is_none());
+        active.map(|active| active.program.clone())
+    }
+
     /// The programs that were active a moment ago or still are.
     pub fn programs(&self) -> Vec<String> {
         let recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);

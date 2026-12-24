@@ -10,10 +10,11 @@ use anyhow::{Context, Result};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use qlyro_core::{HISTORY_FILE, Item, Scope, Settings, data_folder};
-use qlyro_windows::Windows;
+use qlyro_windows::{Windows, can_paste_on_wayland};
 
 use crate::bar::{self, Bar, Choice};
 use crate::notify::Notifier;
+use crate::paste::WaylandPaste;
 use crate::picture::Pictures;
 use crate::popup::Popup;
 use crate::preview::grouped;
@@ -64,6 +65,8 @@ pub struct App {
     removed: RefCell<Removed>,
     /// The number of the message that shows, or showed last.
     said: Cell<u64>,
+    /// Runs while the person wants an item to be pasted, only on Wayland.
+    paster: RefCell<Option<WaylandPaste>>,
     /// The last shortcut that switches something, and when it came.
     pressed: Cell<Option<(&'static str, Instant)>>,
 }
@@ -135,6 +138,7 @@ impl App {
             newest: Cell::new(Some(i64::MAX)),
             removed: RefCell::default(),
             said: Cell::default(),
+            paster: RefCell::default(),
             pressed: Cell::new(None),
         });
         // The app stays when its windows are closed.
@@ -359,6 +363,7 @@ impl App {
             return;
         };
         self.colours.choose(news.settings.theme);
+        self.follow_paste_setting(news.settings.paste);
         self.tell_about_copy(news.newest.as_ref(), news.current, &news.settings);
         let entries = |items: &[Item]| {
             let mut entries: Vec<bar::Entry> = items.iter().map(bar::Entry::new).collect();
@@ -375,6 +380,18 @@ impl App {
             current: news.current,
             private: news.settings.private,
         });
+    }
+
+    fn follow_paste_setting(&self, on: bool) {
+        let on = on && crate::on_wayland() && can_paste_on_wayland();
+        let mut paster = self.paster.borrow_mut();
+        if on != paster.is_some() {
+            let started = on.then(WaylandPaste::start).transpose();
+            *paster = started.unwrap_or_else(|error| {
+                eprintln!("qlyro: cannot paste: {error:#}");
+                None
+            });
+        }
     }
 
     fn tell_about_copy(&self, newest: Option<&Item>, current: Option<i64>, settings: &Settings) {
@@ -431,7 +448,10 @@ impl App {
     pub fn choose_item(self: &Rc<Self>, id: i64, plain: bool) {
         let app = self.clone();
         glib::spawn_future_local(async move {
-            if !app.copy_now(id, plain).await || crate::on_wayland() {
+            if crate::on_wayland() {
+                return app.choose_on_wayland(id, plain).await;
+            }
+            if !app.copy_now(id, plain).await {
                 return;
             }
             let pastes = |reader: &mut Reader| Ok(reader.store.settings()?.paste);
@@ -444,6 +464,27 @@ impl App {
                 }
             }
         });
+    }
+
+    pub fn pastes_on_wayland(&self) -> bool {
+        self.paster.borrow().is_some()
+    }
+
+    /// An app on Wayland sees the held keys only while it has the keyboard, so the popup closes after them.
+    async fn choose_on_wayland(&self, id: i64, plain: bool) {
+        let copied = self.copy_now(id, plain).await;
+        let paster = self.paster.borrow().clone();
+        let mut keys_are_up = true;
+        if self.popup().is_open() {
+            keys_are_up = self.popup().wait_for_keys().await;
+            self.popup().close();
+        }
+        if let Some(paster) = paster
+            && copied
+            && keys_are_up
+        {
+            paster.paste().await;
+        }
     }
 
     /// Returns whether the item is on the clipboard now, and tells the person if it is not.

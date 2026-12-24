@@ -21,6 +21,7 @@ IMAGE = "jammy-server-cloudimg-amd64.img"
 SIGNER = "/usr/share/keyrings/ubuntu-cloudimage-keyring.gpg"
 KEY = FOLDER + "/key"
 DESKTOP = FOLDER + "/desktop.qcow2"
+APPS = FOLDER + "/apps.qcow2"
 PERSON = "person"
 SESSIONS = {"x11": "ubuntu-xorg", "wayland": "ubuntu-wayland"}
 KEYS = {"super": "meta_l", "enter": "ret", "space": "spc", "-": "minus", ".": "dot"}
@@ -98,25 +99,46 @@ def install_desktop():
         os.rename(disk, DESKTOP)
 
 
+def install_apps():
+    """Adds the apps that get pastes to a second disk. This PC must know the sources of Chrome and VS Code."""
+    if os.path.exists(APPS):
+        return
+    with tempfile.TemporaryDirectory(dir=FOLDER) as folder, Machine() as machine:
+        run("apt-get", "download", "google-chrome-stable", "code", cwd=folder)
+        for name in os.listdir(folder):
+            machine.send(f"{folder}/{name}")
+        machine.shell("sudo apt-get update")
+        machine.shell("sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libreoffice-writer libreoffice-gtk3 /tmp/*.deb")
+        machine.shell("rm /tmp/*.deb; sync")
+        machine.try_shell("sudo poweroff")
+        machine.process.wait(120)
+        os.rename(machine.disk, APPS)
+
+
 def hardware(disk):
     return ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "4096", "-display", "none",
-            "-vga", "none", "-device", "virtio-vga,xres=1920,yres=1080", "-device", "virtio-keyboard-pci",
+            "-vga", "none", "-device", "virtio-vga,xres=1920,yres=1080", "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
             "-drive", f"file={disk},if=virtio"]
 
 
 class Machine:
+    def __init__(self, with_apps=False):
+        self.with_apps = with_apps
+
     def __enter__(self):
         install_desktop()
+        if self.with_apps:
+            install_apps()
         self.folder = tempfile.mkdtemp(dir=FOLDER, prefix="run-")
-        disk = self.folder + "/disk.qcow2"
-        run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", DESKTOP, disk)
+        self.disk = self.folder + "/disk.qcow2"
+        run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", APPS if self.with_apps else DESKTOP, self.disk)
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             self.port = free.getsockname()[1]
         control = self.folder + "/control"
         with open(FOLDER + "/run.log", "wb") as log:
             self.process = subprocess.Popen(
-                [*hardware(disk), "-nic", f"user,model=virtio,hostfwd=tcp:127.0.0.1:{self.port}-:22",
+                [*hardware(self.disk), "-nic", f"user,model=virtio,hostfwd=tcp:127.0.0.1:{self.port}-:22",
                  "-qmp", f"unix:{control},server=on,wait=off", "-serial", "stdio"],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         try:
@@ -166,18 +188,28 @@ class Machine:
     def send(self, path):
         run(*self._ssh("scp", "-P", path, f"{PERSON}@127.0.0.1:/tmp/"))
 
+    def send_key(self, name, down):
+        key = {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": KEYS.get(name, name)}}}
+        self._tell("input-send-event", events=[key])
+
     def keys(self, *names):
         """Presses the keys together, like a shortcut."""
-        codes = [KEYS.get(name, name) for name in names]
-        for down, order in ((True, codes), (False, codes[::-1])):
-            for code in order:
-                key = {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": code}}}
-                self._tell("input-send-event", events=[key])
+        for down, order in ((True, names), (False, names[::-1])):
+            for name in order:
+                self.send_key(name, down)
                 time.sleep(0.02)
 
     def type(self, text):
         for letter in text:
             self.keys(KEYS["space"] if letter == " " else letter)
+
+    def click(self, x, y):
+        place = [{"type": "abs", "data": {"axis": axis, "value": at * 0x7FFF // size}}
+                 for axis, at, size in (("x", x, 1920), ("y", y, 1080))]
+        self._tell("input-send-event", events=place)
+        for down in (True, False):
+            time.sleep(0.1)
+            self._tell("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": "left"}}])
 
     def screenshot(self, path):
         raw = self.folder + "/screen.ppm"

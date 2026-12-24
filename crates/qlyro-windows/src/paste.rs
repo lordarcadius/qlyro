@@ -46,6 +46,10 @@ const MAX_LAYOUTS: usize = 4;
 const MAX_WAIT: Duration = Duration::from_secs(1);
 const LOOK_TIME: Duration = Duration::from_millis(5);
 
+pub fn is_terminal(program: &str) -> bool {
+    TERMINALS.contains(&short_name(program).as_str())
+}
+
 impl Windows {
     /// Pastes into the app that gets the keyboard back. Returns false if no app gets it in time.
     pub fn paste(&self) -> Result<bool> {
@@ -61,8 +65,11 @@ impl Windows {
             }
             sleep(LOOK_TIME);
         };
-        let shift = TERMINALS.contains(&short_name(&program).as_str());
-        self.press(if shift { &[CTRL, SHIFT, V] } else { &[CTRL, V] })?;
+        self.press(if is_terminal(&program) {
+            &[CTRL, SHIFT, V]
+        } else {
+            &[CTRL, V]
+        })?;
         Ok(true)
     }
 

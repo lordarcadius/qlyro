@@ -13,7 +13,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.join(HERE, "../..")
 SHOTS = os.path.join(PROJECT, "target/check")
 SERVICES = ("qlyro.service", "qlyro-recorder.service")
-FILES = """/usr/bin/qlyro /usr/bin/qlyro-recorder /usr/lib/systemd/user/qlyro.service
+HELPER = "/usr/libexec/qlyro-paste"
+FILES = HELPER + """ /usr/bin/qlyro /usr/bin/qlyro-recorder /usr/lib/systemd/user/qlyro.service
 /usr/lib/systemd/user/qlyro-recorder.service /usr/share/applications/app.qlyro.desktop
 /usr/share/icons/hicolor/scalable/apps/app.qlyro.svg /usr/share/icons/hicolor/symbolic/apps/qlyro-symbolic.svg"""
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
@@ -174,6 +175,7 @@ class Check:
         self.own_shortcut()
         self.install(packages[0])
         self.report("the package brings all files", self.machine.try_shell(f"ls {' '.join(FILES.split())}"))
+        self.report("the paste helper has admin rights", self.shell(f"stat -c '%U %G %a' {HELPER}") == "root root 4755")
         self.report("an installation starts nothing", not self.programs())
         self.finish_setup("the first start sets everything up")
         self.use("one")
@@ -212,4 +214,5 @@ def main():
     sys.exit(f"{check.failed} failed" if check.failed else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

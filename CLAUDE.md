@@ -6,6 +6,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - `crates/qlyro-core`: storage, search, limits and settings. No UI and no clipboard code.
 - `crates/qlyro-recorder`: background program that records copies and puts them back. `recorder.rs` talks to the clipboard, `history.rs` decides what happens to a copy, `saver.rs` runs those decisions and all disk work on a second thread.
 - `crates/qlyro-windows`: finds the program behind a copy and the open apps, on X11 and Wayland, and pastes into an app on X11.
+- `crates/qlyro-paste`: presses the paste shortcut on Wayland, and nothing else. The package installs it with admin rights, which it gives up at once. Keep it this small.
 - `crates/qlyro`: the app with the bar menu, popup, main window, notifications and setup (GTK 4). `app.rs` connects the parts. All database and picture work runs on the threads of `worker.rs`. `data/share` holds the files that the package installs.
 - `crates/qlyro/data/package`: what the package does for each logged-in person at an install, upgrade and removal.
 - `tools/session`: runs both programs in hidden GNOME sessions, with real apps, keys and mouse.
@@ -23,6 +24,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - Pasting into real apps, about two minutes: `cargo build && python3 tools/session/check_paste.py`. It needs gedit, GNOME Terminal, Chrome, VS Code and LibreOffice.
 - Package: `cargo deb -p qlyro`, with `cargo install cargo-deb`. The file is in `target/debian`.
 - Install, upgrade and removal in a virtual machine, about five minutes: `python3 tools/package/check_package.py`. The first run takes about ten minutes more and 9 GB in `target/vm`. It needs `qemu-system-x86`, `genisoimage` and access to `/dev/kvm`.
+- Pasting on Wayland, in the virtual machine, about fifteen minutes: `python3 tools/package/check_paste.py`. The first run adds Chrome, VS Code and LibreOffice to a second disk.
 - Start at login and restart after a crash: `python3 tools/session/check_login.py`
 
 ## Rules
@@ -32,6 +34,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - A password or private copy is never written to disk or to a log, not even as a fingerprint.
 - Write to the database only inside immediate transactions, which `Store` sets up. Others fail when two programs write at once.
 - Never use a clipboard format's name as a file name.
+- Never run `qlyro-paste` on this PC. Its keys go to the real screen, also from a hidden session.
 - Never run test programs against the real desktop. Use `Xvfb`, `tools/session` or `tools/package`.
 - Record speed results in `docs/BENCHMARKS.md`, choices in `docs/DECISIONS.md` and feature status in `docs/TRACKER.md`.
 - Code comments: only for reasons the code cannot show, one line each, and never about its history.

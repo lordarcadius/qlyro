@@ -26,7 +26,7 @@
 - 22 Complete history. 23 Tags, which also work as folders: filter by tag. 24 Edit text. 25 Export and import. 26 All settings.
 
 **Paste**
-- 27 Auto-paste into the last app, including in terminals. On X11 it needs no special permission. On Wayland it needs your approval of the paste helper.
+- 27 Auto-paste into the last app, including in terminals. On X11 it needs no special permission. On Wayland it uses the paste helper, which you approved on 2026-12-24.
 
 ## Later versions (nothing is dropped)
 - Snippets, text transforms, multi-paste, paste queue, Ctrl+1 to 9, emoji picker, quick actions.
@@ -55,7 +55,7 @@
 - `qlyro-core`: storage, search, limits and privacy rules. No UI code, so it is easy to test.
 - `qlyro-recorder`: background service that saves copies and puts items back on the clipboard. Restarts after a crash.
 - `qlyro`: popup, full window, settings and bar icon.
-- `qlyro-paste`: sends only the paste shortcut, for Wayland only. Built last, if approved.
+- `qlyro-paste`: presses only the paste shortcut, for Wayland only.
 
 ## Stages
 0. **Proof: passed on X11 and Wayland on 2026-12-23,** see `DECISIONS.md`. It ran throwaway scripts in hidden sessions, cut off from your real desktop and clipboard.
@@ -65,7 +65,7 @@
 1. **Recording and search:** features 1 to 6 and 8 to 10. Done when nothing is lost or damaged if the recorder is killed mid-save, on both sessions.
 2. **Bar icon and popup:** features 11 to 21. You approve the design before I build it.
 3. **Full app:** features 7 and 22 to 26. Done when an exported history imports back exactly.
-4. **Auto-paste:** feature 27. Done when it works in a text editor, terminal, browser, VS Code and LibreOffice. X11 first, then Wayland if you approve the helper.
+4. **Auto-paste:** feature 27. Done when it works in a text editor, terminal, browser, VS Code and LibreOffice. X11 first, then Wayland with the helper.
 5. **Release:** `.deb`, tests for install, upgrade and removal, one check in a real Wayland login, then daily use on your PC.
 
 **Targets with 100,000 items:** popup in 50 ms, exact search in 16 ms, typo matches in 50 ms, near-zero idle CPU, under 100 MB idle memory, no freeze on a 100 MB copy.
@@ -79,7 +79,7 @@
 ## What I need from you
 - Now: nothing. You can stay in your X11 session.
 - Before stage 2: install `libgtk-4-dev` and approve the design.
-- Before stage 4: decide on the admin-level paste helper for Wayland. Without it, Qlyro copies there and you press Ctrl+V. X11 does not need it.
+- Before stage 4: decide on the admin-level paste helper for Wayland. Done: you approved it on 2026-12-24. X11 does not need it.
 - Before release: one login with the Wayland option for the real check. Logging out ends the session, so save your work first.
 
 ## Known limits

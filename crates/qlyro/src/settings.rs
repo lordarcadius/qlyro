@@ -8,6 +8,7 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use qlyro_core::{IgnoredApp, Settings};
+use qlyro_windows::can_paste_on_wayland;
 
 use crate::app::App;
 use crate::keys::KeyPicker;
@@ -137,10 +138,11 @@ impl SettingsPage {
             |settings| settings.notify,
             |settings, on| settings.notify = on,
         );
-        let into = if crate::on_wayland() {
-            "Only possible in an X11 session."
-        } else {
+        let can_paste = !crate::on_wayland() || can_paste_on_wayland();
+        let into = if can_paste {
             "Into the app that you used before, from the popup and the bar."
+        } else {
+            "On Wayland, only the installed app can do this."
         };
         let paste = self.toggle(
             "Paste an item when I choose it",
@@ -148,7 +150,7 @@ impl SettingsPage {
             |settings| settings.paste,
             |settings, on| settings.paste = on,
         );
-        paste.set_sensitive(!crate::on_wayland());
+        paste.set_sensitive(can_paste);
         self.add("Theme", "", &self.theme.widget);
 
         self.heading("Shortcuts");

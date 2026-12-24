@@ -399,7 +399,8 @@ class Check(AppCheck):
         if self.session.kind == "x11":
             switches["Paste an item when I choose it"] = "paste"
         else:
-            self.report("the page says that pasting needs X11", self.says("Only possible in an X11 session."))
+            self.report("the page says that pasting needs the installed app",
+                        self.says("On Wayland, only the installed app can do this."))
         for name, key in switches.items():
             before = self.stored(key) or 0
             self.use(name)

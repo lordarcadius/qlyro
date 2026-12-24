@@ -3,6 +3,7 @@
 mod activity;
 mod paste;
 mod program;
+mod wayland_paste;
 
 use std::sync::{Mutex, PoisonError};
 
@@ -16,6 +17,7 @@ use activity::Activity;
 pub use activity::knows_wayland_apps;
 use program::program_of;
 pub use program::short_name;
+pub use wayland_paste::{Paster, can_paste_on_wayland};
 
 fn is_shell(program: &str) -> bool {
     short_name(program) == "gnome-shell"
@@ -90,6 +92,15 @@ impl Windows {
         }
     }
 
+    /// The program whose window is active on Wayland, if it uses X11 or tells the accessibility service.
+    fn active_on_wayland(&self) -> Option<String> {
+        let on_x11 = self.windows_in(self.active_window).into_iter();
+        on_x11.filter_map(|w| self.program(w)).next().or_else(|| {
+            let activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
+            activity.as_ref().and_then(Activity::active)
+        })
+    }
+
     /// The apps that have a window now, each once.
     pub fn open_apps(&self) -> Vec<OpenApp> {
         let mut open: Vec<OpenApp> = Vec::new();
@@ -120,7 +131,9 @@ impl Windows {
             .get_property(false, self.root, property, AtomEnum::WINDOW, 0, all);
         let reply = reply.ok().and_then(|cookie| cookie.reply().ok());
         let windows = reply.as_ref().and_then(|reply| reply.value32());
-        windows.map(Iterator::collect).unwrap_or_default()
+        // GNOME writes 0 if no X11 window is active, and the X server takes 0 as all programs.
+        let windows = windows.into_iter().flatten();
+        windows.filter(|window| *window != x11rb::NONE).collect()
     }
 
     fn class(&self, window: Window) -> String {

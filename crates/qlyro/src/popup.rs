@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -22,6 +22,9 @@ const PAGE_STEP: i32 = 8;
 const PICTURE_ROOM: (u32, u32) = (640, 370);
 /// On X11, a global shortcut takes the focus while its keys are down.
 const SHORTCUT_TIME: Duration = Duration::from_millis(300);
+/// Longer than a normal key press. After this the item is only copied.
+const MAX_HOLD: Duration = Duration::from_secs(1);
+const LOOK_TIME: Duration = Duration::from_millis(10);
 const LIST: &str = "list";
 const EMPTY: &str = "empty";
 const PREVIEW: &str = "preview";
@@ -58,6 +61,8 @@ struct State {
     previewing: Cell<bool>,
     /// The person asked to clear from outside, so the popup leaves after the answer.
     only_question: Cell<bool>,
+    /// An item is chosen, but the popup stays until all keys are up.
+    choosing: Cell<bool>,
     listing: RefCell<Listing>,
 }
 
@@ -344,6 +349,7 @@ impl Popup {
             glib::g_debug!("qlyro", "popup hidden");
         }
         self.window.set_visible(false);
+        self.state.choosing.set(false);
         self.state.items.set(PAGE);
         self.show_question(false);
         self.leave_preview();
@@ -483,8 +489,32 @@ impl Popup {
     }
 
     fn copy(&self, id: i64, plain: bool) {
-        self.close();
-        self.with_app(|app| app.choose_item(id, plain));
+        if self.state.choosing.replace(true) {
+            return;
+        }
+        self.with_app(|app| {
+            if !app.pastes_on_wayland() {
+                self.close();
+            }
+            app.choose_item(id, plain);
+        });
+    }
+
+    /// Returns false if the person holds a key such as Shift for too long. It would change the paste shortcut.
+    pub async fn wait_for_keys(&self) -> bool {
+        let seat = WidgetExt::display(&self.window).default_seat();
+        let keyboard = seat.and_then(|seat| seat.keyboard());
+        let start = Instant::now();
+        while keyboard.as_ref().is_some_and(|keyboard| {
+            let held = keyboard.modifier_state() & gtk::accelerator_get_default_mod_mask();
+            !held.is_empty()
+        }) {
+            if start.elapsed() > MAX_HOLD {
+                return false;
+            }
+            glib::timeout_future(LOOK_TIME).await;
+        }
+        true
     }
 
     fn pin(&self, id: i64) {

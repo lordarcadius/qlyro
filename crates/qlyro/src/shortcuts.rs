@@ -217,7 +217,7 @@ pub fn clipboard_indicator_is_on() -> bool {
 }
 
 /// Asking for settings that are not installed would end the app.
-fn is_installed(schema: &str) -> bool {
+pub fn is_installed(schema: &str) -> bool {
     gio::SettingsSchemaSource::default().is_some_and(|all| all.lookup(schema, true).is_some())
 }
 

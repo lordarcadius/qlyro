@@ -10,6 +10,7 @@ mod keys;
 mod list;
 mod notify;
 mod parts;
+mod paste;
 mod picture;
 mod popup;
 mod preview;

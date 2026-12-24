@@ -1,5 +1,8 @@
 #!/usr/bin/python3
-"""Pastes chosen items into real apps in hidden GNOME sessions: check_paste.py [x11] [wayland]"""
+"""Pastes chosen items into real apps in hidden GNOME sessions: check_paste.py [x11] [wayland]
+
+On Wayland it checks that an app which is not installed only copies. `tools/package/check_paste.py` tests pasting there.
+"""
 import os
 import time
 
