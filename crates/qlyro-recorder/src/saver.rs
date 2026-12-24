@@ -6,8 +6,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use anyhow::Result;
-use qlyro_core::{Format, Store, now_micros};
-use x11rb::protocol::xproto::Timestamp;
+use qlyro_core::{Format, Settings, Store, now_micros};
+use qlyro_windows::Windows;
+use x11rb::protocol::xproto::{Timestamp, Window};
 
 use crate::history::{Copied, History, Picked, PutBack};
 
@@ -15,7 +16,13 @@ use crate::history::{Copied, History, Picked, PutBack};
 const MAX_WAIT: Duration = Duration::from_secs(60);
 
 pub enum Job {
-    Started(i64),
+    Started {
+        copied: i64,
+        /// The window that offers the copy.
+        owner: Window,
+        /// The programs that can have made it. The thread `programs` fills them in.
+        programs: Vec<String>,
+    },
     Copied(Copied),
     PasswordCopied(i64),
     Emptied {
@@ -34,6 +41,8 @@ pub enum Job {
         picked: Picked,
         app: UnixStream,
     },
+    /// The person changed the settings in the app.
+    SettingsChanged,
 }
 
 /// Formats for the clipboard, read from the history.
@@ -47,6 +56,8 @@ pub enum Loaded {
 }
 
 /// Does all disk work on its own thread, because it can stall longer than the time between copies.
+/// Jobs go through one more thread first, which names the program behind each copy. That reads from
+/// another process, which can stall too.
 pub struct Saver {
     pub jobs: Sender<Job>,
     pub results: Receiver<Loaded>,
@@ -57,15 +68,22 @@ pub struct Saver {
 
 impl Saver {
     pub fn start(store: Store) -> Result<Self> {
-        let (jobs, inbox) = channel();
+        let (jobs, unnamed) = channel();
+        let (named, inbox) = channel();
         let (outbox, results) = channel();
         let (wake, waker) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         let max_copy_mb = Arc::new(AtomicU32::new(store.settings()?.max_copy_mb));
         let limit = max_copy_mb.clone();
+        let windows = Arc::new(Windows::connect()?);
+        watch_windows(&windows, &store.settings()?);
+        let names = windows.clone();
+        std::thread::Builder::new()
+            .name("programs".into())
+            .spawn(move || name_programs(&names, unnamed, named))?;
         std::thread::Builder::new()
             .name("saver".into())
-            .spawn(move || run(History::new(store), inbox, outbox, waker, &limit))?;
+            .spawn(move || run(History::new(store), inbox, outbox, waker, &limit, &windows))?;
         Ok(Self {
             jobs,
             results,
@@ -84,12 +102,33 @@ impl Saver {
     }
 }
 
+fn name_programs(windows: &Windows, jobs: Receiver<Job>, named: Sender<Job>) {
+    for mut job in jobs {
+        if let Job::Started {
+            owner, programs, ..
+        } = &mut job
+        {
+            *programs = windows.copied_by(*owner);
+        }
+        if named.send(job).is_err() {
+            return;
+        }
+    }
+}
+
+fn watch_windows(windows: &Windows, settings: &Settings) {
+    if let Err(error) = windows.watch(!settings.ignored.is_empty()) {
+        eprintln!("cannot tell which app is active: {error:#}");
+    }
+}
+
 fn run(
     mut history: History,
     jobs: Receiver<Job>,
     results: Sender<Loaded>,
     mut waker: UnixStream,
     max_copy_mb: &AtomicU32,
+    windows: &Windows,
 ) {
     loop {
         let wait = history.store.clear_when_due(now_micros());
@@ -99,9 +138,12 @@ fn run(
         });
         if let Ok(settings) = history.store.settings() {
             max_copy_mb.store(settings.max_copy_mb, Ordering::Relaxed);
+            watch_windows(windows, &settings);
         }
         let result = match jobs.recv_timeout(wait.unwrap_or(MAX_WAIT).min(MAX_WAIT)) {
-            Ok(Job::Started(copied)) => history.started(copied).map(|()| None),
+            Ok(Job::Started {
+                copied, programs, ..
+            }) => history.started(copied, &programs).map(|()| None),
             Ok(Job::Copied(copy)) => history.copied(copy).map(|back| back.map(Loaded::PutBack)),
             Ok(Job::PasswordCopied(copied)) => history.password_copied(copied).map(|()| None),
             Ok(Job::Emptied { newest, time }) => {
@@ -119,7 +161,7 @@ fn run(
                 let _ = app.write_all(b"ok\n");
                 saved.map(|()| None)
             }
-            Err(RecvTimeoutError::Timeout) => continue,
+            Ok(Job::SettingsChanged) | Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
         };
         match result {

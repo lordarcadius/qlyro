@@ -1212,10 +1212,20 @@ dependencies = [
  "anyhow",
  "blake3",
  "qlyro-core",
+ "qlyro-windows",
  "rusqlite",
  "rustix",
  "tempfile",
  "x11rb",
+]
+
+[[package]]
+name = "qlyro-windows"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]

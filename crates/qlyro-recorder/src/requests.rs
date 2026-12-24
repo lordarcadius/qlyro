@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use qlyro_core::RECORDER_SOCKET;
+use qlyro_core::{RECORDER_SOCKET, SETTINGS_CHANGED};
 
 use crate::saver::Job;
 
@@ -39,6 +39,9 @@ fn read(mut app: UnixStream) -> Option<Job> {
     app.set_read_timeout(Some(PATIENCE)).ok()?;
     let mut line = String::new();
     BufReader::new(&app).read_line(&mut line).ok()?;
+    if line.trim_end() == SETTINGS_CHANGED {
+        return Some(Job::SettingsChanged);
+    }
     let (command, id) = line.trim_end().split_once(' ')?;
     let plain = match command {
         "copy" => false,

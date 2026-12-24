@@ -55,8 +55,9 @@ impl Recorder {
     }
 
     pub fn run(mut self) -> Result<()> {
-        if self.clipboard_owner()? != 0 {
-            self.start_capture(x11rb::CURRENT_TIME, true, false)?;
+        let owner = self.clipboard_owner()?;
+        if owner != 0 {
+            self.start_capture(owner, x11rb::CURRENT_TIME, true, false)?;
         }
         println!("recording");
         loop {
@@ -126,15 +127,27 @@ impl Recorder {
         }
         self.emptied = None;
         let from_app = self.shows_leftovers && !was_empty;
-        self.start_capture(event.selection_timestamp, false, from_app)
+        self.start_capture(event.owner, event.selection_timestamp, false, from_app)
     }
 
-    fn start_capture(&mut self, time: Timestamp, at_start: bool, from_app: bool) -> Result<()> {
+    fn start_capture(
+        &mut self,
+        owner: Window,
+        time: Timestamp,
+        at_start: bool,
+        from_app: bool,
+    ) -> Result<()> {
         self.newest = now_micros().max(self.newest + 1);
+        // First, because the app can close right after its copy.
+        self.saver.send(Job::Started {
+            copied: self.newest,
+            owner,
+            programs: Vec::new(),
+        })?;
         let max_bytes = self.saver.max_copy_bytes();
         let capture = Capture::start(&self.x, self.newest, time, at_start, from_app, max_bytes)?;
         self.captures.push(capture);
-        self.saver.send(Job::Started(self.newest))
+        Ok(())
     }
 
     /// Lets the capture that owns `window` continue with `step`.

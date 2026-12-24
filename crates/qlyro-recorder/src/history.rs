@@ -107,6 +107,8 @@ pub struct History {
     secret: Prints,
     /// The newest copy, which may still be on its way.
     started: i64,
+    /// Copies from ignored apps that are still on their way.
+    ignored: Vec<i64>,
     /// The copy that shows what the clipboard holds now. It can be the leftover of `last`.
     settled: i64,
 }
@@ -118,13 +120,20 @@ impl History {
             last: None,
             secret: Prints::default(),
             started: 0,
+            ignored: Vec::new(),
             settled: 0,
         }
     }
 
-    pub fn started(&mut self, copied: i64) -> Result<()> {
+    /// `programs` can have made the copy.
+    pub fn started(&mut self, copied: i64, programs: &[String]) -> Result<()> {
         self.started = copied;
-        if self.store.is_private(copied)? {
+        let ignored = self.store.settings()?.ignored;
+        let is_ignored = ignored.iter().any(|app| programs.contains(&app.program));
+        if is_ignored {
+            self.ignored.push(copied);
+        }
+        if is_ignored || self.store.is_private(copied)? {
             self.store.set_last_was_secret(true)?;
         }
         Ok(())
@@ -135,6 +144,8 @@ impl History {
     }
 
     pub fn copied(&mut self, copy: Copied) -> Result<Option<PutBack>> {
+        let ignored = self.ignored.iter().position(|c| *c == copy.copied);
+        let is_ignored = ignored.map(|at| self.ignored.remove(at)).is_some();
         let prints = Prints::new(&copy.formats);
         let may_be_leftover = copy.bare && !copy.from_app;
         if may_be_leftover && self.is_leftover(&copy, &prints)? {
@@ -143,6 +154,7 @@ impl History {
             return Ok(full.filter(|full| full.formats != copy.formats));
         }
         let is_secret = copy.password
+            || is_ignored
             || self.store.is_private(copy.copied)?
             || (copy.at_start && self.store.last_was_secret()?);
         if is_secret {
@@ -278,7 +290,7 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlyro_core::now_micros;
+    use qlyro_core::{IgnoredApp, now_micros};
 
     fn history() -> (tempfile::TempDir, History) {
         let dir = tempfile::tempdir().unwrap();
@@ -373,7 +385,7 @@ mod tests {
         let (_dir, mut history) = history();
         history.copied(copy(1, &RICH)).unwrap();
         set_private(&mut history, true);
-        history.started(2).unwrap();
+        history.started(2, &[]).unwrap();
         assert!(history.copied(copy(2, &RICH[..1])).unwrap().is_some());
         assert_eq!(texts(&history), ["cell"]);
     }
@@ -420,8 +432,8 @@ mod tests {
     #[test]
     fn a_slow_older_copy_changes_nothing_about_a_newer_secret() {
         let (_dir, mut history) = history();
-        history.started(1).unwrap();
-        history.started(2).unwrap();
+        history.started(1, &[]).unwrap();
+        history.started(2, &[]).unwrap();
         history.password_copied(2).unwrap();
         history.copied(copy(1, &[(TEXT, "slow")])).unwrap();
         assert_eq!(texts(&history), ["slow"]);
@@ -445,14 +457,53 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_from_an_ignored_app_is_not_saved() {
+        let (dir, mut history) = history();
+        let mut settings = history.store.settings().unwrap();
+        settings.ignored = vec![IgnoredApp {
+            program: "/usr/bin/vault".into(),
+            name: "Vault".into(),
+        }];
+        history.store.save_settings(&settings).unwrap();
+        let from = |program: &str| ["/usr/bin/other".to_string(), program.into()];
+        history.started(1, &from("/usr/bin/vault")).unwrap();
+        history.started(2, &from("/usr/bin/vault2")).unwrap();
+        history.started(3, &[]).unwrap();
+        // The newer copies can be read first.
+        for (copied, text) in [(3, "unknown"), (2, "public"), (1, "secret of the vault")] {
+            history.copied(copy(copied, &[(TEXT, text)])).unwrap();
+        }
+        assert_eq!(texts(&history), ["unknown", "public"]);
+
+        history.started(4, &from("/usr/bin/vault")).unwrap();
+        history.copied(copy(4, &RICH)).unwrap();
+        // GNOME offers the text again after the app closes.
+        history.started(5, &from("/usr/libexec/gsd")).unwrap();
+        let back = history.copied(copy(5, &RICH[..1])).unwrap();
+        assert!(back.is_none());
+        assert_eq!(texts(&history), ["unknown", "public"]);
+        history.started(6, &from("/usr/bin/vault")).unwrap();
+        drop(history);
+
+        // The recorder stopped before it read the last copy.
+        let store = Store::open(&dir.path().join("history.db")).unwrap();
+        let mut history = History::new(store);
+        let mut again = copy(7, &[(TEXT, "secret")]);
+        again.at_start = true;
+        history.started(7, &[]).unwrap();
+        history.copied(again).unwrap();
+        assert_eq!(texts(&history), ["unknown", "public"]);
+    }
+
+    #[test]
     fn private_mode_counts_from_the_moment_of_the_copy() {
         let (_dir, mut history) = history();
         let public = now_micros();
         set_private(&mut history, true);
         let private = now_micros();
         set_private(&mut history, false);
-        history.started(public).unwrap();
-        history.started(private).unwrap();
+        history.started(public, &[]).unwrap();
+        history.started(private, &[]).unwrap();
         history.copied(copy(public, &RICH)).unwrap();
         assert!(history.store.last_was_secret().unwrap());
         history.copied(copy(private, &[(TEXT, "private")])).unwrap();

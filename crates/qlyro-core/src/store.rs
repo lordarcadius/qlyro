@@ -118,6 +118,15 @@ pub struct Tag {
     pub items: i64,
 }
 
+/// Copies from this app are not saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IgnoredApp {
+    /// As `qlyro-windows` names it.
+    pub program: String,
+    /// For people.
+    pub name: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub max_items: u32,
@@ -132,8 +141,7 @@ pub struct Settings {
     /// Show a notification for each copy.
     pub notify: bool,
     pub setup_done: bool,
-    /// Copies from these programs are not saved.
-    pub ignored: Vec<String>,
+    pub ignored: Vec<IgnoredApp>,
 }
 
 impl Default for Settings {
@@ -672,7 +680,13 @@ impl Store {
         }
         let ignored: Option<String> = self.value("ignored")?;
         let ignored = ignored.unwrap_or_default();
-        settings.ignored = ignored.lines().map(Into::into).collect();
+        let ignored = ignored.lines().filter_map(|line| line.split_once('\t'));
+        settings.ignored = ignored
+            .map(|(program, name)| IgnoredApp {
+                program: program.into(),
+                name: name.into(),
+            })
+            .collect();
         Ok(settings)
     }
 
@@ -702,7 +716,17 @@ impl Store {
         for (name, value) in values {
             set_value(&tx, name, value)?;
         }
-        set_value(&tx, "ignored", settings.ignored.join("\n"))?;
+        let ignored = settings.ignored.iter();
+        let ignored: Vec<_> = ignored
+            .map(|app| {
+                format!(
+                    "{}\t{}",
+                    app.program,
+                    app.name.replace(char::is_control, " ")
+                )
+            })
+            .collect();
+        set_value(&tx, "ignored", ignored.join("\n"))?;
         tx.commit()
     }
 
@@ -1506,6 +1530,10 @@ mod tests {
     fn settings_survive_a_restart() {
         let (dir, mut store) = store();
         assert_eq!(store.settings().unwrap(), Settings::default());
+        let app = |program: &str, name: &str| IgnoredApp {
+            program: program.into(),
+            name: name.into(),
+        };
         let changed = Settings {
             max_items: 7,
             max_total_mb: 8,
@@ -1517,7 +1545,7 @@ mod tests {
             theme: Theme::Dark,
             notify: true,
             setup_done: true,
-            ignored: vec!["/usr/bin/one".into(), "/usr/bin/two words".into()],
+            ignored: vec![app("/usr/bin/one", "One"), app("/two words", "Two Words")],
         };
         store.save_settings(&changed).unwrap();
         drop(store);

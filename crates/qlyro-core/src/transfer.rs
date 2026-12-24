@@ -321,7 +321,7 @@ impl Export {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Item, Scope, TEXT, URI_LIST};
+    use crate::{IgnoredApp, Item, Scope, TEXT, URI_LIST};
     use std::os::unix::fs::PermissionsExt;
 
     struct History {
@@ -475,7 +475,10 @@ mod tests {
     fn an_export_tells_nothing_else_and_only_to_its_owner() {
         let mut from = filled();
         let settings = Settings {
-            ignored: vec!["/usr/bin/ignored-program".into()],
+            ignored: vec![IgnoredApp {
+                program: "/usr/bin/ignored-program".into(),
+                name: "Ignored".into(),
+            }],
             ..Settings::default()
         };
         from.store.save_settings(&settings).unwrap();

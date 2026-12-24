@@ -1,0 +1,13 @@
+[package]
+name = "qlyro-windows"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+x11rb = { version = "0.14.0", features = ["res"] }
+zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+
+[lints]
+workspace = true

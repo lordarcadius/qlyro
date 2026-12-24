@@ -13,13 +13,15 @@ mod words;
 
 pub use clip::{Clip, Format, Kind, TEXT, URI_LIST, only_text};
 pub use search::{Hit, Search, SearchError, SearchOptions};
-pub use store::{Item, Scope, Settings, Store, Tag, Theme, now_micros};
+pub use store::{IgnoredApp, Item, Scope, Settings, Store, Tag, Theme, now_micros};
 pub use transfer::{Export, TransferError};
 
 /// Names inside `data_folder`.
 pub const HISTORY_FILE: &str = "history.db";
 /// Takes one line, `copy ID` or `copy-plain ID`, and answers `ok` once the item is on the clipboard.
 pub const RECORDER_SOCKET: &str = "recorder.sock";
+/// Another line for the socket, without an answer. The recorder looks at the settings again.
+pub const SETTINGS_CHANGED: &str = "settings";
 
 /// The folder of the history. Creates it if needed, for this person only.
 pub fn data_folder() -> io::Result<PathBuf> {

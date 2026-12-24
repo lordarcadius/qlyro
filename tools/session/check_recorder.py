@@ -3,6 +3,7 @@
 import itertools
 import json
 import os
+import socket
 import sqlite3
 import sys
 import time
@@ -26,6 +27,12 @@ def read(window, _):
     names = [t.name() for t in clipboard.wait_for_targets()[1] or []]
     print(json.dumps([names, clipboard.wait_for_text()])); Gtk.main_quit()
 window = Gtk.Window(title="Reader"); window.connect("focus-in-event", read); window.show_all(); window.present(); Gtk.main()
+"""
+# On Wayland this runs in XWayland, like many password managers.
+COPY_AND_QUIT = """
+import gi, sys; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk, Gdk, GLib
+clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+clipboard.set_text(sys.argv[1], -1); GLib.timeout_add(int(sys.argv[2]), Gtk.main_quit); Gtk.main()
 """
 
 
@@ -218,6 +225,41 @@ class Check:
         self.stays_unsaved("what GNOME keeps of a copy over the limit is not saved", kept, before)
         self.change_settings(max_copy_mb=200)
 
+    def ignored_apps(self):
+        vault = self.session.path("vault.py")
+        with open(vault, "w") as file:
+            file.write(COPY_AND_QUIT)
+        python = os.path.realpath("/usr/bin/python3")
+        self.change_settings(ignored=f"/usr/bin/gedit\tgedit\n{python} {vault}\tVault")
+        with socket.socket(socket.AF_UNIX) as recorder:
+            recorder.connect(self.session.path("xdg_data_home/qlyro/recorder.sock"))
+            recorder.sendall(b"settings\n")
+        time.sleep(0.3)
+
+        with open(self.session.path("ignored.txt"), "w") as file:
+            file.write("from an ignored app")
+        before = self.items()
+        app = self.session.run("gedit", "--standalone", "ignored.txt")
+        for _ in range(5):
+            time.sleep(1)
+            self.session.keys("ctrl", "a")
+            self.session.keys("ctrl", "c")
+        self.report("copies from an ignored app are not saved", self.items() == before)
+        self.session.stop(app)
+        self.stays_unsaved("not even after it closes", "from an ignored app", before)
+
+        for wait in (0, 5, 50, 500):
+            before = self.items()
+            x11 = {**self.session.env, "GDK_BACKEND": "x11"}
+            self.session.run("/usr/bin/python3", vault, f"vault {wait}", str(wait), env=x11).wait()
+            time.sleep(0.8)
+            self.report(f"an ignored app that closes {wait} ms after its copy", self.items() == before)
+
+        app = self.session.run(sys.executable, os.path.join(HERE, "copier.py"))
+        self.copy_until("a copy from an app that is not ignored", [("1",)],
+                        lambda f: "text/html" in f and self.items() != before)
+        self.session.stop(app)
+
     def stays_unsaved(self, name, offered, before):
         """The offered text or format must be on the clipboard, or the copy never happened."""
         time.sleep(0.8)
@@ -316,6 +358,7 @@ def main():
             check.real_apps()
             check.large_copy()
             check.kill_during_a_save()
+            check.ignored_apps()
             check.idle_cost()
             failed += check.failed
     sys.exit(1 if failed else 0)
