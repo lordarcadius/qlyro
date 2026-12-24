@@ -279,6 +279,11 @@ impl Store {
         self.items(&rule, [before, limit as i64])
     }
 
+    /// When the items in `scope` were copied, from new to old.
+    pub fn moments(&self, scope: Scope) -> Result<Vec<i64>> {
+        moments(&self.db, scope)
+    }
+
     pub fn item(&self, id: i64) -> Result<Option<Item>> {
         Ok(self.items("id = ?1", [id])?.pop())
     }
@@ -807,6 +812,13 @@ fn set_value(db: &Connection, name: &str, value: impl rusqlite::ToSql) -> Result
     Ok(())
 }
 
+pub(crate) fn moments(db: &Connection, scope: Scope) -> Result<Vec<i64>> {
+    let rule = scope.rule();
+    let sql =
+        format!("SELECT copied FROM items WHERE {NOT_REMOVED} AND {rule} ORDER BY copied DESC");
+    db.prepare(&sql)?.query_map([], |row| row.get(0))?.collect()
+}
+
 fn put_tag(db: &Connection, name: &str) -> Result<i64> {
     db.prepare_cached("INSERT OR IGNORE INTO tags(name) VALUES(?1)")?
         .execute([name])?;
@@ -1291,6 +1303,8 @@ mod tests {
         assert_eq!(list(Scope::Tag(home), i64::MAX), [0; 0]);
         assert_eq!(list(Scope::Pinned, i64::MAX), [3]);
         assert_eq!(list(Scope::All, i64::MAX), [3]);
+        assert_eq!(store.moments(Scope::Tag(work)).unwrap(), [2, 1]);
+        assert_eq!(store.moments(Scope::All).unwrap(), [3, 2, 1]);
     }
 
     #[test]

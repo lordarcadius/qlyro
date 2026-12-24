@@ -8,6 +8,7 @@ mod app;
 mod bar;
 mod list;
 mod notify;
+mod parts;
 mod picture;
 mod popup;
 mod preview;

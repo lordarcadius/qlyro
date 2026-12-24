@@ -3,10 +3,16 @@
 use std::path::Path;
 
 use anyhow::Result;
-use qlyro_core::{Hit, Item, Search, SearchError, SearchOptions, Settings, Store};
+use qlyro_core::{
+    Hit, Item, Scope, Search, SearchError, SearchOptions, Settings, Store, TEXT, Tag,
+};
+
+use crate::preview::start_of;
 
 pub const PAGE: usize = 50;
 const MAX_RESULTS: usize = 200;
+/// GTK prepares about 200 rows around the visible ones.
+const MAX_IN_VIEW: usize = 500;
 
 pub struct Reader {
     pub store: Store,
@@ -30,6 +36,17 @@ pub struct Listing {
     pub settings: Settings,
     /// More items follow after the listed ones.
     pub more: bool,
+    /// How many items stay when the history is cleared.
+    pub kept: i64,
+    /// Only for the window.
+    pub tags: Vec<Tag>,
+}
+
+/// The text of an item, and what the person can do with it.
+#[derive(Debug)]
+pub struct Detail {
+    pub text: String,
+    pub tags: Vec<String>,
 }
 
 /// What the bar menu and the notifications show.
@@ -47,6 +64,11 @@ pub enum Content {
     History {
         pinned: Vec<Item>,
         recent: Vec<Item>,
+    },
+    /// All items of a scope, of which only some are read.
+    Long {
+        moments: Vec<i64>,
+        read: Vec<Item>,
     },
     Results {
         query: String,
@@ -70,6 +92,7 @@ impl Listing {
         let fits = |item: &&Item| item.id == id;
         match &self.content {
             Content::History { pinned, recent } => pinned.iter().chain(recent).find(fits),
+            Content::Long { read, .. } => read.iter().find(fits),
             Content::Results { hits, .. } => hits.iter().map(|hit| &hit.item).find(fits),
             Content::BadPattern => None,
         }
@@ -98,6 +121,7 @@ impl Reader {
         let mut listing = Listing {
             current: self.store.current()?,
             settings: self.store.settings()?,
+            kept: self.store.kept()?,
             ..Listing::default()
         };
         if ask.query.trim().is_empty() {
@@ -107,15 +131,75 @@ impl Reader {
             listing.content = Content::History { pinned, recent };
             return Ok(listing);
         }
-        listing.content = match self.search.find(&ask.query, ask.options, MAX_RESULTS) {
-            Ok(hits) => Content::Results {
-                query: ask.query,
+        listing.content = self.find(ask.query, ask.options)?;
+        Ok(listing)
+    }
+
+    /// Everything that the window shows. `view` tells which items it shows now, by their moments.
+    pub fn list_all(
+        &mut self,
+        query: String,
+        options: SearchOptions,
+        view: Option<(i64, i64)>,
+    ) -> Result<Listing> {
+        let content = if query.trim().is_empty() {
+            let mut read = self.store.list(options.scope, i64::MAX, PAGE)?;
+            if let Some((first, last)) = view {
+                read.extend(self.between(options.scope, first, last)?);
+            }
+            let moments = self.store.moments(options.scope)?;
+            Content::Long { moments, read }
+        } else {
+            self.find(query, options)?
+        };
+        Ok(Listing {
+            content,
+            current: self.store.current()?,
+            settings: self.store.settings()?,
+            kept: self.store.kept()?,
+            tags: self.store.tags()?,
+            more: false,
+        })
+    }
+
+    /// The items copied from `first` to `last`, from new to old.
+    pub fn between(&self, scope: Scope, first: i64, last: i64) -> Result<Vec<Item>> {
+        let mut items = self
+            .store
+            .list(scope, last.saturating_add(1), MAX_IN_VIEW)?;
+        items.retain(|item| item.copied >= first);
+        Ok(items)
+    }
+
+    fn find(&mut self, query: String, options: SearchOptions) -> Result<Content> {
+        match self.search.find(&query, options, MAX_RESULTS) {
+            Ok(hits) => Ok(Content::Results {
+                query,
                 full: hits.len() == MAX_RESULTS,
                 hits,
-            },
-            Err(SearchError::BadRegex(_)) => Content::BadPattern,
-            Err(error) => return Err(error.into()),
-        };
-        Ok(listing)
+            }),
+            Err(SearchError::BadRegex(_)) => Ok(Content::BadPattern),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn detail(&self, id: i64) -> Result<Detail> {
+        let own = self.store.tags_of(id)?;
+        let tags = self.store.tags()?.into_iter();
+        Ok(Detail {
+            text: self.store.text(id)?.unwrap_or_default(),
+            tags: tags
+                .filter(|tag| own.contains(&tag.id))
+                .map(|tag| tag.name)
+                .collect(),
+        })
+    }
+
+    /// The whole text of an item, or `None` if the window cannot show it unchanged.
+    pub fn editable(&self, id: i64) -> Result<Option<String>> {
+        let formats = self.store.formats(id)?.unwrap_or_default();
+        let text = formats.into_iter().find(|format| format.name == TEXT);
+        let text = text.and_then(|format| String::from_utf8(format.data).ok());
+        Ok(text.filter(|text| start_of(text) == *text))
     }
 }

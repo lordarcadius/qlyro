@@ -430,19 +430,19 @@ impl App {
         glib::spawn_future_local(async move {
             let clear = |writer: &mut Writer| {
                 writer.store.remove_unkept()?;
-                Ok(writer.store.pinned()?.len())
+                Ok(writer.store.kept()?)
             };
-            let Some(pinned) = app.writer.run(clear).await else {
+            let Some(kept) = app.writer.run(clear).await else {
                 return app.say("This did not work. Please try again.");
             };
             app.look_for_changes();
             app.removed.borrow_mut().cleared = true;
             app.popup().say("History cleared", true);
             if tell {
-                let text = match pinned {
+                let text = match kept {
                     0 => String::new(),
-                    1 => "Your pinned item stays.".into(),
-                    count => format!("Your {count} pinned items stay."),
+                    1 => "Your pinned or tagged item stays.".into(),
+                    count => format!("Your {count} pinned and tagged items stay."),
                 };
                 app.notifier().show("History cleared", &text, true);
             }

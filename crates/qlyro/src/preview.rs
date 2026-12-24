@@ -1,6 +1,7 @@
-//! Shows one item large, in place of the list.
+//! Shows one item large.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -8,15 +9,13 @@ use qlyro_core::{Item, Kind};
 
 use crate::app::App;
 use crate::picture::Pictures;
+use crate::reader::Detail;
 use crate::rows::{Look, copied_when};
 
 /// A longer text would make the window wait.
 const MAX_CHARS: usize = 100_000;
 /// Without a break, the window would lay out the whole text at once.
 const MAX_LINE: usize = 4_000;
-/// The room for a picture between the search field and the line about it.
-const PICTURE_WIDTH: u32 = 640;
-const PICTURE_HEIGHT: u32 = 370;
 
 pub struct Preview {
     pub widget: gtk::Box,
@@ -27,12 +26,16 @@ pub struct Preview {
     picture: gtk::Picture,
     problem: gtk::Label,
     info: gtk::Label,
-    /// The item to show. An answer for another one is dropped.
-    id: Cell<Option<i64>>,
+    /// The largest size of a picture, in pixels.
+    room: (u32, u32),
+    /// The item to show.
+    item: RefCell<Option<Item>>,
+    /// The number of the newest question to the workers. Answers to older ones are dropped.
+    asked: Cell<u64>,
 }
 
 impl Preview {
-    pub fn new() -> Self {
+    pub fn new(room: (u32, u32)) -> Rc<Self> {
         let text = gtk::TextView::builder()
             .editable(false)
             .cursor_visible(false)
@@ -68,7 +71,7 @@ impl Preview {
         widget.add_css_class("preview");
         widget.append(&pages);
         widget.append(&info);
-        Self {
+        Rc::new(Self {
             widget,
             pages,
             text,
@@ -77,66 +80,63 @@ impl Preview {
             picture,
             problem,
             info,
-            id: Cell::new(None),
-        }
+            room,
+            item: RefCell::default(),
+            asked: Cell::default(),
+        })
     }
 
-    pub fn show(&self, app: &std::rc::Rc<App>, item: &Item, now: i64) {
-        if self.id.replace(Some(item.id)) == Some(item.id) {
+    pub fn show(self: &Rc<Self>, app: &Rc<App>, item: &Item, now: i64) {
+        let before = self.item.replace(Some(item.clone()));
+        if before.as_ref() == Some(item) {
             return;
         }
-        self.text.buffer().set_text("");
-        self.picture.set_paintable(gdk::Paintable::NONE);
-        let when = copied_when(item.copied, now);
-        let size = glib::format_size(item.size as u64);
-        let (id, kind) = (item.id, item.kind);
-        let name = Look::of(item).name();
-        if kind == Kind::Image {
-            self.pages.set_visible_child(&self.picture_page);
-            let dimensions = &item.text;
-            self.info
-                .set_label(&format!("{name}, {dimensions}, {size}. {when}."));
-        } else {
-            self.pages.set_visible_child(&self.scroll);
+        if before.is_none_or(|before| before.id != item.id) {
+            self.text.buffer().set_text("");
+            self.picture.set_paintable(gdk::Paintable::NONE);
             self.info.set_label("");
         }
-        let app = app.clone();
+        let (id, kind, room) = (item.id, item.kind, self.room);
+        self.pages.set_visible_child(if kind == Kind::Image {
+            self.picture_page.upcast_ref::<gtk::Widget>()
+        } else {
+            self.scroll.upcast_ref()
+        });
+        let number = self.asked.get() + 1;
+        self.asked.set(number);
+        let (preview, app, item) = (self.clone(), app.clone(), item.clone());
         glib::spawn_future_local(async move {
-            if kind == Kind::Image {
-                let fitted =
-                    move |all: &mut Pictures| all.fitted(id, PICTURE_WIDTH, PICTURE_HEIGHT);
-                let picture = app.pictures.run(fitted).await.flatten();
-                app.popup().preview().show_picture(id, picture);
+            let detail = app.reader.run(move |reader| reader.detail(id)).await;
+            let Some(detail) = detail.filter(|_| preview.asked.get() == number) else {
+                return;
+            };
+            preview.info.set_label(&about(&item, &detail, now));
+            if kind != Kind::Image {
+                preview.text.buffer().set_text(&start_of(&detail.text));
+                preview.scroll.vadjustment().set_value(0.0);
                 return;
             }
-            let text = app
-                .reader
-                .run(move |reader| Ok(reader.store.text(id)?))
-                .await;
-            let text = text.flatten().unwrap_or_default();
-            let info = match kind {
-                Kind::Files => match text.lines().count() {
-                    1 => "1 file".into(),
-                    count => format!("{count} files"),
-                },
-                _ if text.chars().nth(MAX_CHARS).is_some() => {
-                    format!("{name}, {size}. This is the start of it")
-                }
-                _ => match text.chars().count() {
-                    1 => format!("{name}, 1 character"),
-                    count => format!("{name}, {} characters", grouped(count as i64)),
-                },
-            };
-            app.popup()
-                .preview()
-                .show_text(id, &start_of(&text), &format!("{info}. {when}."));
+            let fitted = move |all: &mut Pictures| all.fitted(id, room.0, room.1);
+            let picture = app.pictures.run(fitted).await.flatten();
+            if preview.asked.get() == number {
+                preview.show_picture(picture);
+            }
         });
     }
 
     pub fn close(&self) {
-        self.id.set(None);
+        self.item.take();
+        self.asked.set(self.asked.get() + 1);
         self.text.buffer().set_text("");
         self.picture.set_paintable(gdk::Paintable::NONE);
+        self.info.set_label("");
+    }
+
+    /// Lets the next `show` read the item again, because it changed.
+    pub fn forget(&self) {
+        if let Some(item) = self.item.borrow_mut().as_mut() {
+            item.size = -1;
+        }
     }
 
     pub fn scroll(&self, pages: f64) {
@@ -144,18 +144,7 @@ impl Preview {
         place.set_value(place.value() + pages * place.page_increment());
     }
 
-    fn show_text(&self, id: i64, text: &str, info: &str) {
-        if self.id.get() == Some(id) {
-            self.text.buffer().set_text(text);
-            self.scroll.vadjustment().set_value(0.0);
-            self.info.set_label(info);
-        }
-    }
-
-    fn show_picture(&self, id: i64, picture: Option<gdk::Texture>) {
-        if self.id.get() != Some(id) {
-            return;
-        }
+    fn show_picture(&self, picture: Option<gdk::Texture>) {
         if picture.is_none() {
             self.problem
                 .set_label("Qlyro cannot show this kind of picture.");
@@ -165,8 +154,33 @@ impl Preview {
     }
 }
 
+/// The line below an item.
+fn about(item: &Item, detail: &Detail, now: i64) -> String {
+    let name = Look::of(item).name();
+    let size = glib::format_size(item.size as u64);
+    let text = &detail.text;
+    let what = match item.kind {
+        Kind::Image if item.text.is_empty() => format!("{name}, {size}"),
+        Kind::Image => format!("{name}, {}, {size}", item.text),
+        Kind::Files => match text.lines().count() {
+            1 => "1 file".into(),
+            count => format!("{count} files"),
+        },
+        Kind::Text => match text.chars().count() {
+            count if count > MAX_CHARS => format!("{name}, {size}. This is the start of it"),
+            1 => format!("{name}, 1 character"),
+            count => format!("{name}, {} characters", grouped(count as i64)),
+        },
+    };
+    let mut about = format!("{what}. {}.", copied_when(item.copied, now));
+    if !detail.tags.is_empty() {
+        about += &format!(" Tagged {}.", detail.tags.join(", "));
+    }
+    about
+}
+
 /// The first part of a text, with breaks in lines that are too long.
-fn start_of(text: &str) -> String {
+pub fn start_of(text: &str) -> String {
     let mut start = String::new();
     let mut line = 0;
     for letter in text.chars().take(MAX_CHARS) {

@@ -23,6 +23,17 @@ pub enum Act {
     More,
     /// The selection moved.
     Selected,
+    /// A row came into view whose item was not read yet.
+    Unread,
+}
+
+/// What the mouse does in a list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mouse {
+    /// Pointing selects an item and shows its buttons. A click copies it.
+    Points,
+    /// A click selects an item, and a double click copies it.
+    Clicks,
 }
 
 /// Which item to select after the rows changed.
@@ -35,31 +46,73 @@ pub enum Select {
     Same,
 }
 
-type Handler = Rc<dyn Fn(Act)>;
+pub type Handler = Rc<dyn Fn(Act)>;
+type Rows = Rc<RefCell<Vec<Row>>>;
 type Lines = Rc<RefCell<HashMap<gtk::ListItem, Rc<Line>>>>;
 
 pub struct List {
+    app: Weak<App>,
     pub widget: gtk::ScrolledWindow,
     view: gtk::ListView,
-    store: gio::ListStore,
+    places: Places,
     selection: gtk::SingleSelection,
-    rows: RefCell<Vec<Row>>,
+    rows: Rows,
     lines: Lines,
 }
 
+glib::wrapper! {
+    /// A model that knows only how many rows there are. Each line looks its row up by its place,
+    /// so a very long history needs no object for each item.
+    pub struct Places(ObjectSubclass<imp::Places>) @implements gio::ListModel;
+}
+
+mod imp {
+    use super::*;
+    use gtk::subclass::prelude::*;
+
+    #[derive(Default)]
+    pub struct Places(pub Cell<u32>);
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Places {
+        const NAME: &'static str = "QlyroPlaces";
+        type Type = super::Places;
+        type Interfaces = (gio::ListModel,);
+    }
+
+    impl ObjectImpl for Places {}
+
+    impl ListModelImpl for Places {
+        fn item_type(&self) -> glib::Type {
+            glib::Object::static_type()
+        }
+
+        fn n_items(&self) -> u32 {
+            self.0.get()
+        }
+
+        fn item(&self, place: u32) -> Option<glib::Object> {
+            (place < self.0.get()).then(glib::Object::new)
+        }
+    }
+}
+
+impl Places {
+    fn change(&self, start: usize, removed: usize, added: usize) {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        let count = &self.imp().0;
+        count.set(count.get() - removed as u32 + added as u32);
+        self.items_changed(start as u32, removed as u32, added as u32);
+    }
+}
+
 impl List {
-    pub fn new(app: Weak<App>) -> Self {
-        let act: Handler = {
-            let app = app.clone();
-            Rc::new(move |act| {
-                if let Some(app) = app.upgrade() {
-                    app.popup().act(act);
-                }
-            })
-        };
-        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+    pub fn new(app: Weak<App>, mouse: Mouse, act: Handler) -> Self {
+        let for_bind = app.clone();
+        let places: Places = glib::Object::new();
+        let rows = Rows::default();
         let selection = gtk::SingleSelection::builder()
-            .model(&store)
+            .model(&places)
             .autoselect(false)
             .can_unselect(true)
             .build();
@@ -71,11 +124,17 @@ impl List {
             act,
             #[strong]
             lines,
+            #[strong]
+            rows,
             #[weak]
             selection,
             move |_, item| {
                 let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-                let line = Rc::new(Line::set_up(item, &selection, &act, &pointer));
+                let line = Rc::new(Line::set_up(item, mouse, &rows, &act));
+                match mouse {
+                    Mouse::Points => line.follow(item, &selection, &act, &pointer),
+                    Mouse::Clicks => line.select_on_click(item, &selection, &act),
+                }
                 let of_item = Rc::downgrade(&line);
                 item.connect_selected_notify(move |item| {
                     if let Some(line) = of_item.upgrade() {
@@ -96,11 +155,19 @@ impl List {
         factory.connect_bind(glib::clone!(
             #[strong]
             lines,
+            #[strong]
+            rows,
+            #[strong]
+            act,
             move |_, item| {
                 let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
                 let line = lines.borrow().get(item).cloned();
-                let picture = line.expect("a row that was set up").bind(item);
-                if let Some((app, id)) = app.upgrade().zip(picture) {
+                let line = line.expect("a row that was set up");
+                line.shown.take();
+                if line.show(item, &rows.borrow()) == Needs::Item {
+                    act(Act::Unread);
+                }
+                if let Some((app, id)) = for_bind.upgrade().zip(line.picture()) {
                     app.load_thumbnail(id);
                 }
             }
@@ -122,18 +189,19 @@ impl List {
             }
         });
         Self {
+            app,
             widget,
             view,
-            store,
+            places,
             selection,
-            rows: RefCell::default(),
+            rows,
             lines,
         }
     }
 
     pub fn show_thumbnail(&self, picture: i64, thumbnail: &gdk::Texture) {
-        for (item, line) in self.lines.borrow().iter() {
-            if id(item) == Some(picture) {
+        for line in self.lines.borrow().values() {
+            if line.picture() == Some(picture) {
                 line.kind.set_paintable(Some(thumbnail));
                 line.kind.set_pixel_size(32);
             }
@@ -142,30 +210,29 @@ impl List {
 
     /// Replaces only the rows that differ, so that the others stay in place.
     pub fn show(&self, rows: Vec<Row>, select: Select) {
-        let was = self.selected().map(|entry| entry.id);
         let place = self.selection.selected();
+        let was = self.rows.borrow().get(place as usize).cloned();
         let (start, removed, added) = difference(&self.rows.borrow(), &rows);
+        self.rows.replace(rows);
         if removed + added > 0 {
-            let new: Vec<glib::BoxedAnyObject> = rows[start..start + added]
-                .iter()
-                .cloned()
-                .map(glib::BoxedAnyObject::new)
-                .collect();
-            self.rows.replace(rows);
-            self.store.splice(start as u32, removed as u32, &new);
+            self.places.change(start, removed, added);
         }
+        self.show_changes();
         let rows = self.rows.borrow();
         let find = |fits: &dyn Fn(&Entry) -> bool| {
             rows.iter()
                 .position(|row| matches!(row, Row::Item(entry) if fits(entry)))
         };
-        let first = || find(&|_| true);
+        let first = || rows.iter().position(|row| row.copied().is_some());
         let at = match select {
             Select::First => first(),
             Select::Newest => find(&|entry| !entry.pinned).or_else(first),
-            Select::Same => {
-                find(&|entry| Some(entry.id) == was).or_else(|| nearest_item(&rows, place as usize))
-            }
+            Select::Same => was
+                .and_then(|was| {
+                    let same_id = |entry: &Entry| Some(entry.id) == was.id();
+                    find(&same_id).or_else(|| rows.iter().position(|row| row.is_same(&was)))
+                })
+                .or_else(|| nearest_item(&rows, place as usize)),
         };
         let at = at.map_or(gtk::INVALID_LIST_POSITION, |at| at as u32);
         drop(rows);
@@ -178,9 +245,58 @@ impl List {
         }
     }
 
+    /// Shows the rows of a long history that were read meanwhile.
+    pub fn fill(&self, read: Vec<Row>) {
+        let mut rows = self.rows.borrow_mut();
+        for row in read {
+            let copied = row.copied();
+            // From new to old, like the rows of every long history.
+            let place = rows.binary_search_by(|known| copied.cmp(&known.copied()));
+            if let Ok(place) = place {
+                rows[place] = row;
+            }
+        }
+        drop(rows);
+        self.show_changes();
+    }
+
+    fn show_changes(&self) {
+        let rows = self.rows.borrow();
+        for (item, line) in self.lines.borrow().iter() {
+            if line.show(item, &rows) == Needs::Nothing
+                && let Some((app, picture)) = self.app.upgrade().zip(line.picture())
+            {
+                app.load_thumbnail(picture);
+            }
+        }
+    }
+
+    /// The first and the last moment of the items around the view that were not read yet.
+    pub fn unread(&self) -> Option<(i64, i64)> {
+        let lines = self.lines.borrow();
+        let shown = lines.values().map(|line| line.shown.borrow());
+        let unread: Vec<i64> = shown
+            .filter_map(|row| match row.as_ref() {
+                Some(Row::Unread(copied)) => Some(*copied),
+                _ => None,
+            })
+            .collect();
+        Some((*unread.iter().min()?, *unread.iter().max()?))
+    }
+
+    /// When the first and the last item around the view were copied.
+    pub fn in_view(&self) -> Option<(i64, i64)> {
+        let lines = self.lines.borrow();
+        let shown = lines.values().map(|line| line.shown.borrow());
+        let copied: Vec<i64> = shown
+            .filter_map(|row| row.as_ref().and_then(Row::copied))
+            .collect();
+        Some((*copied.iter().min()?, *copied.iter().max()?))
+    }
+
     pub fn selected(&self) -> Option<Entry> {
         match self.rows.borrow().get(self.selection.selected() as usize) {
-            Some(Row::Item(entry)) => Some(entry.clone()),
+            Some(Row::Item(entry)) => Some(Entry::clone(entry)),
             _ => None,
         }
     }
@@ -189,14 +305,14 @@ impl List {
     pub fn step(&self, by: i32) {
         let rows = self.rows.borrow();
         let items: Vec<usize> = (0..rows.len())
-            .filter(|&at| rows[at].id().is_some())
+            .filter(|&at| rows[at].copied().is_some())
             .collect();
         drop(rows);
         if items.is_empty() {
             return;
         }
         let from = items.partition_point(|&at| at < self.selection.selected() as usize) as i32;
-        let to = (from + by).clamp(0, items.len() as i32 - 1) as usize;
+        let to = from.saturating_add(by).clamp(0, items.len() as i32 - 1) as usize;
         self.selection.set_selected(items[to] as u32);
         // The heading above the first item comes into view as well.
         let shown = if to == 0 { 0 } else { items[to] };
@@ -214,7 +330,7 @@ impl List {
 
 /// The item at `place`, or the closest one after or before it.
 fn nearest_item(rows: &[Row], place: usize) -> Option<usize> {
-    let is_item = |at: &usize| rows[*at].id().is_some();
+    let is_item = |at: &usize| rows[*at].copied().is_some();
     let place = place.min(rows.len());
     (place..rows.len())
         .find(is_item)
@@ -224,15 +340,26 @@ fn nearest_item(rows: &[Row], place: usize) -> Option<usize> {
 /// Where two lists start to differ, how many rows go and how many come.
 fn difference(old: &[Row], new: &[Row]) -> (usize, usize, usize) {
     let same = |pairs: &mut dyn Iterator<Item = (&Row, &Row)>| {
-        pairs.take_while(|(old, new)| old == new).count()
+        pairs.take_while(|(old, new)| old.is_same(new)).count()
     };
     let start = same(&mut old.iter().zip(new));
     let end = same(&mut old[start..].iter().rev().zip(new[start..].iter().rev()));
     (start, old.len() - start - end, new.len() - start - end)
 }
 
+#[derive(PartialEq, Eq)]
+enum Needs {
+    Nothing,
+    /// The item of the row was not read yet.
+    Item,
+    /// The line showed this row already, or none.
+    NoChange,
+}
+
 /// The widgets of one row, which shows a heading or an item.
 struct Line {
+    shown: RefCell<Option<Row>>,
+    mouse: Mouse,
     heading: gtk::Box,
     title: gtk::Label,
     pin_mark: gtk::Image,
@@ -241,18 +368,15 @@ struct Line {
     item: gtk::Box,
     kind: gtk::Image,
     text: gtk::Label,
+    /// Tells that an item is pinned where the button for it does not show.
+    pinned: gtk::Image,
     time: gtk::Label,
     buttons: gtk::Box,
     pin: gtk::Button,
 }
 
 impl Line {
-    fn set_up(
-        item: &gtk::ListItem,
-        selection: &gtk::SingleSelection,
-        act: &Handler,
-        pointer: &Rc<Cell<(f64, f64)>>,
-    ) -> Self {
+    fn set_up(item: &gtk::ListItem, mouse: Mouse, rows: &Rows, act: &Handler) -> Self {
         let label = |class: &str| gtk::Label::builder().css_classes([class]).build();
         let row = |class: &str| gtk::Box::builder().css_classes([class]).build();
         let button = |icon: &str, tip: &str| {
@@ -263,6 +387,8 @@ impl Line {
                 .build()
         };
         let line = Line {
+            shown: RefCell::default(),
+            mouse,
             heading: row("heading"),
             title: label("title"),
             pin_mark: gtk::Image::from_icon_name("qlyro-pinned-symbolic"),
@@ -271,6 +397,7 @@ impl Line {
             item: row("item"),
             kind: gtk::Image::builder().css_classes(["kind"]).build(),
             text: label("text"),
+            pinned: gtk::Image::from_icon_name("qlyro-pinned-symbolic"),
             time: label("time"),
             buttons: row("buttons"),
             pin: button("qlyro-pin-symbolic", "Pin (Ctrl P)"),
@@ -293,6 +420,9 @@ impl Line {
         line.buttons.append(&delete);
         line.item.append(&line.kind);
         line.item.append(&line.text);
+        line.pinned.set_pixel_size(13);
+        line.pinned.add_css_class("mark");
+        line.item.append(&line.pinned);
         line.item.append(&line.time);
         line.item.append(&line.buttons);
         line.body.set_orientation(gtk::Orientation::Vertical);
@@ -308,10 +438,12 @@ impl Line {
             button.connect_clicked(glib::clone!(
                 #[strong]
                 act,
+                #[strong]
+                rows,
                 #[weak]
                 item,
                 move |_| {
-                    if let Some(id) = id(&item) {
+                    if let Some(id) = id(&rows, &item) {
                         act(make(id));
                     }
                 }
@@ -320,20 +452,54 @@ impl Line {
         on_click(&line.pin, Act::Pin);
         on_click(&delete, Act::Delete);
 
+        let clicks = if mouse == Mouse::Points { 1 } else { 2 };
         let click = gtk::GestureClick::new();
         click.connect_released(glib::clone!(
             #[strong]
             act,
+            #[strong]
+            rows,
             #[weak]
             item,
-            move |_, _, _, _| {
-                if let Some(id) = id(&item) {
+            move |_, count, _, _| {
+                if let Some(id) = id(&rows, &item).filter(|_| count == clicks) {
                     act(Act::Copy(id));
                 }
             }
         ));
         line.body.add_controller(click);
+        line
+    }
 
+    fn select_on_click(
+        &self,
+        item: &gtk::ListItem,
+        selection: &gtk::SingleSelection,
+        act: &Handler,
+    ) {
+        let press = gtk::GestureClick::new();
+        press.connect_pressed(glib::clone!(
+            #[strong]
+            act,
+            #[weak]
+            item,
+            #[weak]
+            selection,
+            move |_, _, _, _| {
+                selection.set_selected(item.position());
+                act(Act::Selected);
+            }
+        ));
+        self.body.add_controller(press);
+    }
+
+    fn follow(
+        &self,
+        item: &gtk::ListItem,
+        selection: &gtk::SingleSelection,
+        act: &Handler,
+        pointer: &Rc<Cell<(f64, f64)>>,
+    ) {
         // Rows that move under a still pointer must not change the selection.
         let motion = gtk::EventControllerMotion::new();
         motion.connect_motion(glib::clone!(
@@ -356,33 +522,52 @@ impl Line {
                 }
             }
         ));
-        line.body.add_controller(motion);
-
-        line
+        self.body.add_controller(motion);
     }
 
-    /// Returns the id of a picture, which needs its thumbnail.
-    fn bind(&self, item: &gtk::ListItem) -> Option<i64> {
-        let row = item.item().and_downcast::<glib::BoxedAnyObject>()?;
-        let row = row.borrow::<Row>();
-        let is_item = row.id().is_some();
+    /// Shows the row that belongs to the place of `item` now.
+    fn show(&self, item: &gtk::ListItem, rows: &[Row]) -> Needs {
+        let Some(row) = rows.get(item.position() as usize) else {
+            return Needs::NoChange;
+        };
+        if self.shown.borrow().as_ref() == Some(row) {
+            return Needs::NoChange;
+        }
+        self.shown.replace(Some(row.clone()));
+        let is_item = row.copied().is_some();
         self.heading.set_visible(!is_item);
         self.body.set_visible(is_item);
         item.set_selectable(is_item);
-        match &*row {
+        match row {
             Row::Heading { text, pinned } => {
                 self.title.set_label(text);
                 self.pin_mark.set_visible(*pinned);
-                None
+                Needs::Nothing
             }
             Row::Item(entry) => {
-                self.bind_item(item, entry);
-                (entry.look == Look::Picture).then_some(entry.id)
+                self.show_item(item, entry);
+                Needs::Nothing
+            }
+            Row::Unread(_) => {
+                self.kind.set_paintable(gdk::Paintable::NONE);
+                self.text.set_label("");
+                self.time.set_label("");
+                self.pinned.set_visible(false);
+                self.buttons.set_visible(false);
+                Needs::Item
             }
         }
     }
 
-    fn bind_item(&self, item: &gtk::ListItem, entry: &Entry) {
+    /// The id of the picture that this line shows.
+    fn picture(&self) -> Option<i64> {
+        match self.shown.borrow().as_ref() {
+            Some(Row::Item(entry)) => (entry.look == Look::Picture).then_some(entry.id),
+            _ => None,
+        }
+    }
+
+    fn show_item(&self, item: &gtk::ListItem, entry: &Entry) {
         set_class(&self.body, "block", entry.in_block);
         set_class(&self.body, "first", entry.first);
         set_class(&self.body, "last", entry.last);
@@ -392,6 +577,8 @@ impl Line {
         self.kind.set_pixel_size(18);
         self.kind.set_tooltip_text(Some(entry.look.name()));
         self.text.set_label(&entry.text);
+        self.pinned
+            .set_visible(entry.pinned && self.mouse == Mouse::Clicks);
         self.time.set_label(&entry.time);
         set_class(&self.time, "now", entry.now);
         let (icon, tip) = if entry.pinned {
@@ -406,6 +593,7 @@ impl Line {
     }
 
     fn show_selected(&self, selected: bool) {
+        let selected = selected && self.mouse == Mouse::Points;
         self.buttons.set_visible(selected);
         let time = self.time.label();
         let now = self.time.has_css_class("now");
@@ -422,9 +610,8 @@ fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     }
 }
 
-fn id(item: &gtk::ListItem) -> Option<i64> {
-    let row = item.item().and_downcast::<glib::BoxedAnyObject>()?;
-    row.borrow::<Row>().id()
+fn id(rows: &Rows, item: &gtk::ListItem) -> Option<i64> {
+    rows.borrow().get(item.position() as usize)?.id()
 }
 
 #[cfg(test)]
@@ -439,8 +626,9 @@ mod tests {
     }
 
     fn item(id: i64) -> Row {
-        Row::Item(Entry {
+        Row::Item(Box::new(Entry {
             id,
+            copied: id,
             look: Look::Text,
             text: String::new(),
             time: String::new(),
@@ -449,7 +637,7 @@ mod tests {
             first: false,
             last: false,
             in_block: false,
-        })
+        }))
     }
 
     #[test]

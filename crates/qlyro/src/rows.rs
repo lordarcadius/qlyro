@@ -55,6 +55,7 @@ impl Look {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub id: i64,
+    pub copied: i64,
     pub look: Look,
     pub text: String,
     pub time: String,
@@ -69,17 +70,71 @@ pub struct Entry {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-    Heading { text: String, pinned: bool },
-    Item(Entry),
+    Heading {
+        text: String,
+        pinned: bool,
+    },
+    Item(Box<Entry>),
+    /// An item of a long history that is read when it comes into view, with the moment of its copy.
+    Unread(i64),
 }
 
 impl Row {
     pub fn id(&self) -> Option<i64> {
         match self {
-            Row::Heading { .. } => None,
+            Row::Heading { .. } | Row::Unread(_) => None,
             Row::Item(entry) => Some(entry.id),
         }
     }
+
+    /// When the item of this row was copied, which no other item shares.
+    pub fn copied(&self) -> Option<i64> {
+        match self {
+            Row::Heading { .. } => None,
+            Row::Item(entry) => Some(entry.copied),
+            Row::Unread(copied) => Some(*copied),
+        }
+    }
+
+    /// Whether both show the same item or heading, even if its details changed.
+    pub fn is_same(&self, other: &Row) -> bool {
+        match (self.copied(), other.copied()) {
+            (None, None) => self == other,
+            (one, other) => one == other,
+        }
+    }
+}
+
+fn entry(item: &Item, current: Option<i64>, time: String) -> Entry {
+    let is_now = current == Some(item.id);
+    Entry {
+        id: item.id,
+        copied: item.copied,
+        look: Look::of(item),
+        text: line(item),
+        time: if is_now { "now".into() } else { time },
+        now: is_now,
+        pinned: item.pinned,
+        first: false,
+        last: false,
+        in_block: false,
+    }
+}
+
+/// The rows of a history that is too long to read at once.
+pub fn long(moments: &[i64], read: &[Item], current: Option<i64>, now: i64) -> Vec<Row> {
+    let mut read: Vec<&Item> = read.iter().collect();
+    read.sort_unstable_by_key(|item| std::cmp::Reverse(item.copied));
+    read.dedup_by_key(|item| item.copied);
+    let mut read = read.into_iter().peekable();
+    let rows = moments.iter().map(|&copied| {
+        while read.next_if(|item| item.copied > copied).is_some() {}
+        match read.next_if(|item| item.copied == copied) {
+            Some(item) => Row::Item(Box::new(entry(item, current, when(copied, now)))),
+            None => Row::Unread(copied),
+        }
+    });
+    rows.collect()
 }
 
 pub fn build(listing: &Listing, now: i64) -> Vec<Row> {
@@ -94,24 +149,17 @@ pub fn build(listing: &Listing, now: i64) -> Vec<Row> {
         });
         let last = items.len() - 1;
         rows.extend(items.iter().enumerate().map(|(place, item)| {
-            let is_now = listing.current == Some(item.id);
-            Row::Item(Entry {
-                id: item.id,
-                look: Look::of(item),
-                text: line(item),
-                time: if is_now {
-                    "now".into()
-                } else if block {
-                    String::new()
-                } else {
-                    when(item.copied, now)
-                },
-                now: is_now,
-                pinned: item.pinned,
+            let time = if block {
+                String::new()
+            } else {
+                when(item.copied, now)
+            };
+            Row::Item(Box::new(Entry {
                 first: place == 0,
                 last: place == last,
                 in_block: block,
-            })
+                ..entry(item, listing.current, time)
+            }))
         }));
     };
     match &listing.content {
@@ -138,6 +186,7 @@ pub fn build(listing: &Listing, now: i64) -> Vec<Row> {
             add(count, false, exact);
             add(close, false, near);
         }
+        Content::Long { moments, read } => return long(moments, read, listing.current, now),
         Content::BadPattern => {}
     }
     rows
@@ -231,7 +280,7 @@ mod tests {
         rows.iter()
             .filter_map(|row| match row {
                 Row::Heading { text, .. } => Some(text.as_str()),
-                Row::Item(_) => None,
+                _ => None,
             })
             .collect()
     }
@@ -266,8 +315,8 @@ mod tests {
         let entries: Vec<&Entry> = rows
             .iter()
             .filter_map(|row| match row {
-                Row::Item(entry) => Some(entry),
-                Row::Heading { .. } => None,
+                Row::Item(entry) => Some(&**entry),
+                _ => None,
             })
             .collect();
         let places = entries.iter().map(|e| (e.in_block, e.first, e.last));
@@ -279,6 +328,18 @@ mod tests {
         assert_eq!(places.collect::<Vec<_>>(), expected);
         let times: Vec<&str> = entries.iter().map(|e| e.time.as_str()).collect();
         assert_eq!(times, ["", "", "now"]);
+    }
+
+    #[test]
+    fn a_long_history_shows_the_items_that_were_read() {
+        let items = [2, 4, 9].map(|id| item(id, Kind::Text, "a"));
+        let rows = long(&[5, 4, 3, 2, 1], &items, Some(4), 9);
+        let ids: Vec<_> = rows.iter().map(Row::id).collect();
+        assert_eq!(ids, [None, Some(4), None, Some(2), None]);
+        let copied: Vec<_> = rows.iter().filter_map(Row::copied).collect();
+        assert_eq!(copied, [5, 4, 3, 2, 1]);
+        assert!(rows[1].is_same(&Row::Unread(4)));
+        assert!(!rows[1].is_same(&rows[3]));
     }
 
     #[test]

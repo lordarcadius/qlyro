@@ -312,7 +312,7 @@ class Check:
         time.sleep(0.6)
         self.press("enter")
         self.report("clear leaves the pinned items", self.becomes(lambda: self.items() == (["a_b_c snake"], [])))
-        self.report("clear tells about it", self.told("History cleared", "Your pinned item stays."))
+        self.report("clear tells about it", self.told("History cleared", "Your pinned or tagged item stays."))
         self.session.move(960, 70)
         time.sleep(0.8)
         self.session.click(960, 128)

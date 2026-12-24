@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use qlyro_core::{Item, Scope, SearchOptions, now_micros};
+use qlyro_core::{Item, Scope, now_micros};
 
 use crate::app::App;
-use crate::list::{Act, List, Select};
+use crate::list::{Act, List, Mouse, Select};
+use crate::parts::{Message, Question, SearchField, button, label, toggle};
 use crate::preview::Preview;
 use crate::reader::{Ask, Content, Listing, PAGE};
 use crate::rows;
@@ -17,6 +18,8 @@ use crate::rows;
 const WIDTH: i32 = 680;
 const HEIGHT: i32 = 568;
 const PAGE_STEP: i32 = 8;
+/// Between the search field and the line about the picture.
+const PICTURE_ROOM: (u32, u32) = (640, 370);
 /// On X11, a global shortcut takes the focus while its keys are down.
 const SHORTCUT_TIME: Duration = Duration::from_millis(300);
 const LIST: &str = "list";
@@ -29,28 +32,18 @@ pub struct Popup {
     panel: gtk::Overlay,
     /// Everything except the message and the question that can lie above it.
     content: gtk::Box,
-    search: gtk::Text,
+    search: SearchField,
     private: gtk::Button,
-    options: gtk::Box,
-    match_case: gtk::ToggleButton,
-    regex: gtk::ToggleButton,
     pages: gtk::Stack,
     list: List,
-    preview: Preview,
+    preview: Rc<Preview>,
     empty: (gtk::Label, gtk::Label),
     hints: gtk::Box,
     space_hint: gtk::Label,
     private_switch: gtk::ToggleButton,
-    message: (gtk::Box, gtk::Label, gtk::Button),
+    message: Message,
     question: Question,
     state: Rc<State>,
-}
-
-struct Question {
-    veil: gtk::Box,
-    detail: gtk::Label,
-    cancel: gtk::Button,
-    clear: gtk::Button,
 }
 
 #[derive(Default)]
@@ -68,57 +61,22 @@ struct State {
     listing: RefCell<Listing>,
 }
 
-fn label(class: &str) -> gtk::Label {
-    gtk::Label::builder().css_classes([class]).build()
-}
-
-fn button(text: &str, tip: &str) -> gtk::Button {
-    gtk::Button::builder()
-        .label(text)
-        .tooltip_text(tip)
-        .focus_on_click(false)
-        .build()
-}
-
-fn toggle(tip: &str) -> gtk::ToggleButton {
-    gtk::ToggleButton::builder()
-        .tooltip_text(tip)
-        .focus_on_click(false)
-        .valign(gtk::Align::Center)
-        .build()
-}
-
 impl Popup {
     pub fn new(gtk_app: &gtk::Application, app: Weak<App>) -> Self {
-        let search = gtk::Text::builder()
-            .placeholder_text("Search your clipboard")
-            .hexpand(true)
-            .build();
+        let search = SearchField::new("Search your clipboard");
         let private = button(
             "Private mode is on",
             "New copies are not saved. Click to turn it off",
         );
         private.set_css_classes(&["private"]);
         private.set_valign(gtk::Align::Center);
-        let match_case = toggle("Match case");
-        match_case.set_label("Aa");
-        let regex = toggle("Regular expression");
-        regex.set_label(".*");
-        let options = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        options.append(&match_case);
-        options.append(&regex);
-        let top = gtk::Box::builder()
-            .css_classes(["search"])
-            .spacing(12)
-            .build();
-        let icon = gtk::Image::from_icon_name("qlyro-search-symbolic");
-        icon.set_pixel_size(20);
-        top.append(&icon);
-        top.append(&search);
-        top.append(&private);
-        top.append(&options);
+        search
+            .widget
+            .insert_child_after(&private, Some(&search.text));
 
-        let empty = (label("title"), label("detail"));
+        let empty = (label("", "title"), label("", "detail"));
+        empty.0.set_xalign(0.5);
+        empty.1.set_xalign(0.5);
         let nothing = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .valign(gtk::Align::Center)
@@ -127,8 +85,14 @@ impl Popup {
             .build();
         nothing.append(&empty.0);
         nothing.append(&empty.1);
-        let list = List::new(app.clone());
-        let preview = Preview::new();
+        let for_list = app.clone();
+        let act = Rc::new(move |act| {
+            if let Some(app) = for_list.upgrade() {
+                app.popup().act(act);
+            }
+        });
+        let list = List::new(app.clone(), Mouse::Points, act);
+        let preview = Preview::new(PICTURE_ROOM);
         let pages = gtk::Stack::builder().vexpand(true).build();
         pages.add_named(&list.widget, Some(LIST));
         pages.add_named(&nothing, Some(EMPTY));
@@ -143,22 +107,10 @@ impl Popup {
             .build();
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        content.append(&top);
+        content.append(&search.widget);
         content.append(&pages);
         content.append(&footer);
-        let message = (
-            gtk::Box::builder()
-                .css_classes(["message"])
-                .halign(gtk::Align::Center)
-                .valign(gtk::Align::End)
-                .margin_bottom(62)
-                .visible(false)
-                .build(),
-            gtk::Label::new(None),
-            button("Undo", "Undo (Ctrl Z)"),
-        );
-        message.0.append(&message.1);
-        message.0.append(&message.2);
+        let message = Message::new();
         let question = Question::new();
         let panel = gtk::Overlay::builder()
             .child(&content)
@@ -169,7 +121,7 @@ impl Popup {
             .width_request(WIDTH)
             .height_request(HEIGHT)
             .build();
-        panel.add_overlay(&message.0);
+        panel.add_overlay(&message.widget);
         panel.add_overlay(&question.veil);
         let window = gtk::ApplicationWindow::builder()
             .application(gtk_app)
@@ -188,9 +140,6 @@ impl Popup {
             content,
             search,
             private,
-            options,
-            match_case,
-            regex,
             pages,
             list,
             preview,
@@ -266,21 +215,21 @@ impl Popup {
             popup.leave_preview();
             popup.load(popup.first_choice());
         });
-        self.search.connect_changed(move |_| typed());
-        self.search.connect_preedit_changed(glib::clone!(
+        self.search.text.connect_changed(move |_| typed());
+        self.search.text.connect_preedit_changed(glib::clone!(
             #[strong(rename_to = state)]
             self.state,
             move |_, text| state.composing.set(!text.is_empty())
         ));
-        for option in [&self.match_case, &self.regex] {
+        for option in [&self.search.match_case, &self.search.regex] {
             self.on_click(option, |popup| popup.load(popup.first_choice()));
         }
         let turn_private = |popup: &Popup| popup.with_app(|app| app.toggle_private(false));
         self.on_click(&self.private, turn_private);
         self.on_click(&self.private_switch, turn_private);
-        self.on_click(&self.message.2, |popup| popup.with_app(App::undo));
+        self.on_click(&self.message.undo, |popup| popup.with_app(App::undo));
         self.on_click(&self.question.cancel, Popup::cancel_clear);
-        self.on_click(&self.question.clear, Popup::clear);
+        self.on_click(&self.question.yes, Popup::clear);
 
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -359,7 +308,7 @@ impl Popup {
         // Closing has already prepared the list. This picks up later copies and the time.
         self.load(self.first_choice());
         self.window.present();
-        self.search.grab_focus();
+        self.search.text.grab_focus();
         self.log_first_frame();
     }
 
@@ -394,9 +343,7 @@ impl Popup {
         self.state.items.set(PAGE);
         self.show_question(false);
         self.leave_preview();
-        self.match_case.set_active(false);
-        self.regex.set_active(false);
-        self.search.set_text("");
+        self.search.clear();
         self.load(Select::Newest);
     }
 
@@ -406,10 +353,6 @@ impl Popup {
 
     pub fn list(&self) -> &List {
         &self.list
-    }
-
-    pub fn preview(&self) -> &Preview {
-        &self.preview
     }
 
     /// Shows changes that were made meanwhile.
@@ -422,7 +365,7 @@ impl Popup {
     }
 
     fn first_choice(&self) -> Select {
-        if self.search.text().trim().is_empty() {
+        if self.search.text.text().trim().is_empty() {
             Select::Newest
         } else {
             Select::First
@@ -437,12 +380,8 @@ impl Popup {
         let number = state.asked.get() + 1;
         state.asked.set(number);
         let ask = Ask {
-            query: self.search.text().into(),
-            options: SearchOptions {
-                scope: Scope::All,
-                case_sensitive: self.match_case.is_active(),
-                regex: self.regex.is_active(),
-            },
+            query: self.search.text.text().into(),
+            options: self.search.options(Scope::All),
             items: state.items.get(),
         };
         glib::spawn_future_local(async move {
@@ -463,14 +402,13 @@ impl Popup {
                 "It shows up here right away: text, pictures and files.",
             ),
             Content::Results { .. } => ("Nothing found", "Try fewer letters or another word."),
-            Content::BadPattern => (
+            Content::Long { .. } | Content::BadPattern => (
                 "This pattern is not complete",
                 "Check its brackets and slashes.",
             ),
         };
         self.empty.0.set_label(title);
         self.empty.1.set_label(detail);
-        self.options.set_visible(!self.search.text().is_empty());
         self.private.set_visible(listing.settings.private);
         self.private_switch.set_active(listing.settings.private);
         self.list.show(rows, select);
@@ -523,6 +461,7 @@ impl Popup {
             Act::Pin(id) => self.pin(id),
             Act::Delete(id) => self.with_app(|app| app.remove(id)),
             Act::Selected => self.state.moved.set(true),
+            Act::Unread => {}
             Act::More => {
                 if self.state.listing.borrow().more {
                     self.state.items.set(self.state.items.get() + PAGE);
@@ -579,14 +518,14 @@ impl Popup {
             .is_some_and(|widget| widget.is::<gtk::Button>());
         let previewing = self.state.previewing.get();
         let selected = self.list.selected();
-        let query = self.search.text();
+        let query = self.search.text.text();
         // With a search text, these keys belong to it until the arrow keys choose an item.
         let for_item =
             selected.is_some() && (query.is_empty() || self.state.moved.get() || previewing);
         match key {
             gdk::Key::Escape if previewing => self.toggle_preview(),
             gdk::Key::Escape if query.is_empty() => self.close(),
-            gdk::Key::Escape => self.search.set_text(""),
+            gdk::Key::Escape => self.search.text.set_text(""),
             gdk::Key::Down => self.step(1),
             gdk::Key::Up => self.step(-1),
             gdk::Key::Page_Down if previewing => self.preview.scroll(1.0),
@@ -603,7 +542,7 @@ impl Popup {
                     self.pin(entry.id);
                 }
             }
-            gdk::Key::z if ctrl && self.message.2.get_visible() && self.message.0.is_visible() => {
+            gdk::Key::z if ctrl && self.message.offers_undo() => {
                 self.with_app(App::undo);
             }
             _ => return proceed,
@@ -613,13 +552,11 @@ impl Popup {
 
     /// Shows a short message above the list.
     pub fn say(&self, text: &str, undo: bool) {
-        self.message.1.set_label(text);
-        self.message.2.set_visible(undo);
-        self.message.0.set_visible(true);
+        self.message.show(text, undo);
     }
 
     pub fn stop_saying(&self) {
-        self.message.0.set_visible(false);
+        self.message.hide();
     }
 
     /// With `only_question`, the popup leaves again after the answer.
@@ -630,16 +567,13 @@ impl Popup {
         if !self.is_open() {
             self.open();
         }
-        let pinned = match &self.state.listing.borrow().content {
-            Content::History { pinned, .. } => Some(pinned.len()),
-            _ => None,
+        let detail = match self.state.listing.borrow().kept {
+            0 => "Everything is removed.".into(),
+            1 => "Everything except your pinned or tagged item is removed.".into(),
+            kept => format!("Everything except your {kept} pinned and tagged items is removed."),
         };
-        self.question.detail.set_label(&match pinned {
-            Some(0) => "Everything is removed.".into(),
-            Some(1) => "Everything except your pinned item is removed.".into(),
-            Some(count) => format!("Everything except your {count} pinned items is removed."),
-            None => "Everything except pinned items is removed.".into(),
-        });
+        let (title, clear) = ("Clear your history?", "Clear history");
+        self.question.set(title, &detail, clear, true);
         self.show_question(true);
     }
 
@@ -647,9 +581,9 @@ impl Popup {
         self.question.veil.set_visible(shown);
         self.content.set_can_focus(!shown);
         if shown {
-            self.question.clear.grab_focus();
+            self.question.yes.grab_focus();
         } else {
-            self.search.grab_focus();
+            self.search.text.grab_focus();
         }
     }
 
@@ -664,55 +598,10 @@ impl Popup {
     fn clear(&self) {
         let only_question = self.state.only_question.get();
         self.show_question(false);
-        self.search.set_text("");
+        self.search.text.set_text("");
         if only_question {
             self.close();
         }
         self.with_app(|app| app.clear(only_question));
-    }
-}
-
-impl Question {
-    fn new() -> Self {
-        let title = label("title");
-        title.set_label("Clear your history?");
-        title.set_xalign(0.0);
-        let detail = gtk::Label::builder()
-            .css_classes(["detail"])
-            .xalign(0.0)
-            .wrap(true)
-            .build();
-        let cancel = gtk::Button::with_label("Cancel");
-        let clear = gtk::Button::with_label("Clear history");
-        clear.add_css_class("danger");
-        let buttons = gtk::Box::builder()
-            .spacing(8)
-            .halign(gtk::Align::End)
-            .css_classes(["buttons"])
-            .build();
-        buttons.append(&cancel);
-        buttons.append(&clear);
-        let dialog = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .css_classes(["question"])
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .hexpand(true)
-            .build();
-        dialog.append(&title);
-        dialog.append(&detail);
-        dialog.append(&buttons);
-        let veil = gtk::Box::builder()
-            .css_classes(["veil"])
-            .visible(false)
-            .build();
-        veil.append(&dialog);
-        Self {
-            veil,
-            detail,
-            cancel,
-            clear,
-        }
     }
 }

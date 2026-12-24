@@ -6,7 +6,7 @@ use std::path::Path;
 use regex::bytes::RegexBuilder;
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::store::{Item, NOT_REMOVED, Scope, connect};
+use crate::store::{Item, NOT_REMOVED, Scope, connect, moments};
 use crate::words::{self, Words};
 
 /// The index holds groups of three characters, so it cannot find anything shorter.
@@ -92,7 +92,8 @@ impl Search {
         let parts: Vec<&str> = query.split_whitespace().collect();
         let mut hits = Hits::new(limit);
         if options.scope != Scope::All {
-            hits.scope = Some(self.moments_in(options.scope)?);
+            // Reading each item of a common word to find its scope would take too long.
+            hits.scope = Some(moments(&self.db, options.scope)?);
         }
         if options.regex || query.chars().count() < MIN_INDEXED_CHARS {
             let pattern = if options.regex {
@@ -139,18 +140,6 @@ impl Search {
             }
         }
         Ok(hits.list)
-    }
-
-    /// When the items of `scope` were copied, from new to old. Reading each item of a common word
-    /// to find out would take too long.
-    fn moments_in(&self, scope: Scope) -> Result<Vec<i64>> {
-        let sql = format!(
-            "SELECT copied FROM items WHERE {} ORDER BY copied DESC",
-            scope.rule()
-        );
-        let mut query = self.db.prepare(&sql)?;
-        let moments = query.query_map([], |row| row.get(0))?;
-        Ok(moments.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Reads every item in the scope, newest first, until enough of them hold the whole search text.
