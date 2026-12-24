@@ -574,37 +574,56 @@ class Check(AppCheck):
 
     def undo_setup(self):
         """What the package runs before its removal."""
+        paths, notifications = (MEDIA_KEYS, "custom-keybindings"), ("org.gnome.shell.keybindings", "toggle-message-tray")
+        own, usual = f"['{KEY_FOLDER}custom0/']", "['<Super>v', '<Super>m']"
+
+        def undo(**changes):
+            """Returns what the program complains about."""
+            env = self.session.env | changes
+            return self.session.run(self.build + "/qlyro", "undo-setup", env=env, stderr=-1, text=True).communicate()[1]
+
+        def set_up():
+            self.start()
+            time.sleep(1.5)
+            self.press("enter")
+            return self.becomes(lambda: self.setting(*paths).count("qlyro-") == 5 and len(self.session.enabled) == 2)
         self.session.stop(self.app)
         before = self.items()
-        self.session.run(self.build + "/qlyro", "undo-setup").wait()
-        own = f"['{KEY_FOLDER}custom0/']"
-        self.report("a removal takes only Qlyro's shortcuts",
-                    self.setting(MEDIA_KEYS, "custom-keybindings") == own and "Mine" in self.setting(
-                        f"{MEDIA_KEYS}.custom-keybinding:{KEY_FOLDER}custom0/", "name"))
-        self.report("GNOME's notifications get their keys back",
-                    self.setting("org.gnome.shell.keybindings", "toggle-message-tray") == "['<Super>v', '<Super>m']")
+        complaint = undo()
+        self.report("a removal takes only Qlyro's shortcuts", not complaint and self.setting(*paths) == own
+                    and "Mine" in self.setting(f"{MEDIA_KEYS}.custom-keybinding:{KEY_FOLDER}custom0/", "name"))
+        self.report("GNOME's notifications get their keys back", self.setting(*notifications) == usual)
         self.report("nothing starts at login after a removal", not self.session.enabled)
         self.report("a removal keeps the history", self.items() == before and before[1])
-        self.start()
-        time.sleep(1.5)
-        self.press("enter")
-        self.report("a new installation shows the setup again",
-                    self.becomes(lambda: self.setting(MEDIA_KEYS, "custom-keybindings").count("qlyro-") == 5))
-        shortcuts = self.setting(MEDIA_KEYS, "custom-keybindings")
+        self.report("a new installation shows the setup again", set_up())
+
+        self.session.stop(self.app)
+        shortcuts = self.setting(*paths)
+        busy = sqlite3.connect(self.folder + "/history.db", isolation_level=None)
+        busy.execute("BEGIN IMMEDIATE")
+        complaint = undo()
+        busy.close()
+        self.report("a removal gives all back while the history cannot be changed",
+                    "locked" in complaint and self.setting(*paths) == own and self.setting(*notifications) == usual
+                    and not self.session.enabled)
+
         nobody = self.session.path("nobody")
-        undo = lambda: self.session.run(self.build + "/qlyro", "undo-setup",
-                                        env=self.session.env | {"XDG_DATA_HOME": nobody}).wait()
-        undo()
+        self.session.set(*paths, shortcuts)
+        undo(XDG_DATA_HOME=nobody)
         self.report("a removal without a history takes the shortcuts and creates none",
-                    self.setting(MEDIA_KEYS, "custom-keybindings") == own and not os.path.exists(nobody))
-        self.session.set(MEDIA_KEYS, "custom-keybindings", shortcuts)
+                    self.setting(*paths) == own and not os.path.exists(nobody))
+        self.session.set(*paths, shortcuts)
         self.session.enabled.update(("qlyro.service", "qlyro-recorder.service"))
         os.makedirs(nobody + "/qlyro")
         with open(nobody + "/qlyro/history.db", "w") as file:
             file.write("damaged " * 1000)
-        failed = undo()
-        self.report("a damaged history does not stop a removal", failed and not self.session.enabled
-                    and self.setting(MEDIA_KEYS, "custom-keybindings") == own)
+        complaint = undo(XDG_DATA_HOME=nobody)
+        self.report("a damaged history does not stop a removal", "not a database" in complaint
+                    and self.setting(*paths) == own and not self.session.enabled)
+        complaint = undo(XDG_DATA_HOME=nobody, DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere")
+        self.report("the first of two problems is told", "not a database" in complaint)
+        self.start()
+        time.sleep(1)
 
     def run(self):
         for part in (self.setup, self.history, self.tags, self.editing, self.settings, self.takes_effect, self.limits,

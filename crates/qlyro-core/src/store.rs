@@ -790,7 +790,11 @@ impl Store {
 pub(crate) fn connect(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(PATIENCE)?;
-    db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL")?;
+    let pages: i64 = db.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+    // Only a new file takes this. On any other it would wait for programs that write.
+    if pages == 0 {
+        db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL")?;
+    }
     use_write_ahead_log(&db)?;
     db.execute_batch(
         "PRAGMA synchronous = NORMAL;
@@ -1687,6 +1691,19 @@ mod tests {
         drop(store);
         let store = Store::open(&dir.path().join("history.db")).unwrap();
         assert_eq!(store.settings().unwrap(), changed);
+    }
+
+    #[test]
+    fn opens_and_reads_while_another_program_writes() {
+        let (dir, mut store) = store();
+        store.save(text("a copy"), 1).unwrap();
+        let _writing = store.db.transaction().unwrap();
+        let start = Instant::now();
+        let other = Store::open(&dir.path().join("history.db")).unwrap();
+        assert_eq!(other.recent(1).unwrap().len(), 1);
+        assert!(start.elapsed() < PATIENCE / 2);
+        let vacuum = other.db.query_row("PRAGMA auto_vacuum", [], |r| r.get(0));
+        assert_eq!(vacuum, Ok(2), "incremental");
     }
 
     #[test]

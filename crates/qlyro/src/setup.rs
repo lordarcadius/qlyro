@@ -30,30 +30,34 @@ pub struct Setup {
 /// Takes back what the setup changed. The package runs this before its removal, without a display.
 ///
 /// - Each step runs even if another one fails, because nothing can do it later.
-/// - A problem is reported at the end.
+/// - The first problem is reported at the end.
 pub fn undo() -> Result<()> {
     let history = data_path()?.join(HISTORY_FILE);
+    let mut taken = Vec::new();
     // Opening the history would create it.
-    let taken = if history.exists() {
-        forget_setup(&history)
+    let forgotten = if history.exists() {
+        forget_setup(&history, &mut taken)
     } else {
-        Ok(Vec::new())
+        Ok(())
     };
-    shortcuts::remove_all(taken.as_deref().unwrap_or_default());
-    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
-    let services = Services::new(bus);
-    glib::MainContext::default().block_on(services.start_at_login(false))?;
-    taken.map(drop)
+    shortcuts::remove_all(&taken);
+    let ended = end_start_at_login();
+    forgotten.and(ended)
 }
 
-/// Lets the setup show again. Returns the keys that the notifications get back.
-fn forget_setup(history: &Path) -> Result<Vec<String>> {
+/// Lets the setup show again. `taken` gets the keys to give back, even if the history cannot be changed.
+fn forget_setup(history: &Path, taken: &mut Vec<String>) -> Result<()> {
     let mut store = Store::open(history)?;
     let mut settings = store.settings()?;
-    let taken = std::mem::take(&mut settings.taken_keys);
+    *taken = std::mem::take(&mut settings.taken_keys);
     settings.setup_done = false;
-    store.save_settings(&settings)?;
-    Ok(taken)
+    Ok(store.save_settings(&settings)?)
+}
+
+fn end_start_at_login() -> Result<()> {
+    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
+    let services = Services::new(bus);
+    Ok(glib::MainContext::default().block_on(services.start_at_login(false))?)
 }
 
 pub fn open(app: &Rc<App>, gtk_app: &gtk::Application) {
