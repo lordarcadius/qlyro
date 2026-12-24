@@ -30,6 +30,9 @@ const PICTURES: [&str; 13] = [
     "image/vnd.microsoft.icon",
 ];
 
+/// Its process number follows. LibreOffice pastes its own last copy if the clipboard has this, whatever the content.
+const LIBREOFFICE_MARK: &str = "application/x-libreoffice-internal-id-";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wanted {
     pub name: String,
@@ -75,6 +78,7 @@ impl Offered {
                 || lower.starts_with("text/plain")
                 || PICTURES.contains(&lower.as_str())
                 || lower == "application/x-qt-image"
+                || lower.starts_with(LIBREOFFICE_MARK)
                 || lower.starts_with("application/x-openoffice-bitmap");
             if name.contains('/') && !known {
                 want(name, *target);
@@ -199,6 +203,10 @@ mod tests {
     #[test]
     fn leaves_out_names_that_only_work_inside_one_app() {
         assert_eq!(wanted(&["GTK_TEXT_BUFFER_CONTENTS", "COMPOUND_TEXT"]), []);
+        assert_eq!(
+            wanted(&["text/html", "application/x-libreoffice-internal-id-2462"]),
+            pairs(&[("text/html", 1)])
+        );
     }
 
     #[test]
