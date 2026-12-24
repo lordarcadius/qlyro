@@ -5,7 +5,7 @@ use rusqlite::{
     Connection, ErrorCode, OptionalExtension, Result, Row, Transaction, TransactionBehavior, params,
 };
 
-use crate::clip::{Clip, Format, Kind};
+use crate::clip::{Clip, Format, Kind, TEXT};
 use crate::words;
 
 const MINUTE_MICROS: i64 = 60_000_000;
@@ -18,7 +18,8 @@ const MAX_FREE_BYTES: i64 = 32 * 1024 * 1024;
 /// Leaves out items whose removal can still be undone.
 pub(crate) const NOT_REMOVED: &str = "NOT EXISTS (SELECT 1 FROM removed WHERE id = items.id)";
 
-/// `totals` counts only unpinned items, because the limits do not apply to pinned ones.
+/// - `kept` items are pinned or have a tag. No limit and no clear removes them, so `totals` leaves them out.
+/// - `items.text` comes last, because SQLite reads past it to reach a later column.
 const SCHEMA: &str = r#"
 CREATE TABLE items(
     copied INTEGER PRIMARY KEY,
@@ -26,8 +27,10 @@ CREATE TABLE items(
     kind INTEGER NOT NULL,
     size INTEGER NOT NULL,
     hash BLOB NOT NULL UNIQUE,
-    text TEXT NOT NULL,
-    pinned INTEGER
+    pinned INTEGER,
+    tags INTEGER NOT NULL DEFAULT 0,
+    kept INTEGER NOT NULL GENERATED ALWAYS AS (pinned IS NOT NULL OR tags > 0) VIRTUAL,
+    text TEXT NOT NULL
 );
 CREATE INDEX pinned_items ON items(pinned) WHERE pinned IS NOT NULL;
 CREATE TABLE removed(id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE);
@@ -36,15 +39,28 @@ INSERT INTO totals VALUES(0, 0, 0);
 CREATE TRIGGER item_added AFTER INSERT ON items BEGIN
     UPDATE totals SET items = items + 1, bytes = bytes + new.size;
 END;
-CREATE TRIGGER item_changed AFTER UPDATE OF size, pinned ON items BEGIN
+CREATE TRIGGER item_changed AFTER UPDATE OF size, pinned, tags ON items BEGIN
     UPDATE totals SET
-        items = items - (old.pinned IS NULL) + (new.pinned IS NULL),
-        bytes = bytes - (old.pinned IS NULL) * old.size + (new.pinned IS NULL) * new.size;
+        items = items + old.kept - new.kept,
+        bytes = bytes - (NOT old.kept) * old.size + (NOT new.kept) * new.size;
 END;
 CREATE TRIGGER item_removed AFTER DELETE ON items BEGIN
     UPDATE totals SET
-        items = items - (old.pinned IS NULL),
-        bytes = bytes - (old.pinned IS NULL) * old.size;
+        items = items - (NOT old.kept),
+        bytes = bytes - (NOT old.kept) * old.size;
+END;
+CREATE TABLE tags(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
+CREATE TABLE item_tags(
+    item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    tag INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY(item, tag)
+) WITHOUT ROWID;
+CREATE INDEX tagged_items ON item_tags(tag, item);
+CREATE TRIGGER tag_added AFTER INSERT ON item_tags BEGIN
+    UPDATE items SET tags = tags + 1 WHERE id = new.item;
+END;
+CREATE TRIGGER tag_removed AFTER DELETE ON item_tags BEGIN
+    UPDATE items SET tags = tags - 1 WHERE id = old.item;
 END;
 CREATE TABLE formats(
     item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
@@ -74,6 +90,34 @@ pub enum Theme {
     Dark = 2,
 }
 
+/// Which items to list or search.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    All,
+    Pinned,
+    Tag(i64),
+}
+
+impl Scope {
+    /// A condition on the table `items`.
+    pub(crate) fn rule(self) -> String {
+        match self {
+            Scope::All => "1".into(),
+            Scope::Pinned => "pinned IS NOT NULL".into(),
+            Scope::Tag(id) => format!("id IN (SELECT item FROM item_tags WHERE tag = {id})"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tag {
+    pub id: i64,
+    pub name: String,
+    /// How many items have it.
+    pub items: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub max_items: u32,
@@ -88,6 +132,8 @@ pub struct Settings {
     /// Show a notification for each copy.
     pub notify: bool,
     pub setup_done: bool,
+    /// Copies from these programs are not saved.
+    pub ignored: Vec<String>,
 }
 
 impl Default for Settings {
@@ -103,6 +149,7 @@ impl Default for Settings {
             theme: Theme::System,
             notify: false,
             setup_done: false,
+            ignored: Vec::new(),
         }
     }
 }
@@ -148,7 +195,15 @@ impl Item {
 }
 
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
+}
+
+/// An item of an exported history.
+pub(crate) struct Imported {
+    pub clip: Clip,
+    pub copied: i64,
+    pub pinned: Option<i64>,
+    pub tags: Vec<String>,
 }
 
 impl Store {
@@ -182,15 +237,7 @@ impl Store {
             return Ok(None);
         };
         let tx = self.db.transaction()?;
-        let (id, keeps_formats) = put_item(&tx, &clip, copied)?;
-        if !keeps_formats {
-            let mut insert = tx.prepare_cached(
-                "INSERT INTO formats(item, position, name, data) VALUES(?1, ?2, ?3, ?4)",
-            )?;
-            for (position, format) in clip.formats().iter().enumerate() {
-                insert.execute(params![id, position as i64, format.name, format.data])?;
-            }
-        }
+        let id = put_item(&tx, &clip, copied)?;
         enforce_limits(&tx, &settings)?;
         tx.commit()?;
         self.release_space()?;
@@ -213,6 +260,15 @@ impl Store {
             "pinned IS NULL AND copied < ?1 ORDER BY copied DESC LIMIT ?2",
             [before, limit as i64],
         )
+    }
+
+    /// The newest items in `scope` that were last copied before `before`.
+    pub fn list(&self, scope: Scope, before: i64, limit: usize) -> Result<Vec<Item>> {
+        let rule = format!(
+            "{} AND copied < ?1 ORDER BY copied DESC LIMIT ?2",
+            scope.rule()
+        );
+        self.items(&rule, [before, limit as i64])
     }
 
     pub fn item(&self, id: i64) -> Result<Option<Item>> {
@@ -289,6 +345,189 @@ impl Store {
         tx.commit()
     }
 
+    /// How many items stay when the history is cleared.
+    pub fn kept(&self) -> Result<i64> {
+        let sql = format!("SELECT count(*) FROM items WHERE kept AND {NOT_REMOVED}");
+        self.db.query_row(&sql, [], |row| row.get(0))
+    }
+
+    /// How many items new limits would remove.
+    pub fn over_limits(&self, settings: &Settings) -> Result<i64> {
+        self.db.query_row(
+            "SELECT count(*) FROM (
+                SELECT row_number() OVER newest AS place, sum(size) OVER newest AS bytes
+                FROM items WHERE NOT kept WINDOW newest AS (ORDER BY copied DESC)
+             ) WHERE place > 1 AND (place > ?1 OR bytes > ?2)",
+            params![settings.max_items, megabytes(settings.max_total_mb) as i64],
+            |row| row.get(0),
+        )
+    }
+
+    pub fn tags(&self) -> Result<Vec<Tag>> {
+        self.db
+            .prepare_cached(
+                "SELECT id, name, (SELECT count(*) FROM item_tags WHERE tag = tags.id
+                     AND item NOT IN removed) FROM tags ORDER BY name",
+            )?
+            .query_map([], |row| {
+                Ok(Tag {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    items: row.get(2)?,
+                })
+            })?
+            .collect()
+    }
+
+    /// The ids of the tags of an item.
+    pub fn tags_of(&self, id: i64) -> Result<Vec<i64>> {
+        self.db
+            .prepare_cached("SELECT tag FROM item_tags WHERE item = ?1")?
+            .query_map([id], |row| row.get(0))?
+            .collect()
+    }
+
+    /// Returns the id of the tag with this name, which may exist already.
+    pub fn add_tag(&mut self, name: &str) -> Result<i64> {
+        put_tag(&self.db, name)
+    }
+
+    /// Returns false when another tag has the name.
+    pub fn rename_tag(&mut self, id: i64, name: &str) -> Result<bool> {
+        let sql = "UPDATE OR IGNORE tags SET name = ?2 WHERE id = ?1";
+        Ok(self.db.execute(sql, params![id, name])? > 0)
+    }
+
+    /// Its items stay in the history.
+    pub fn delete_tag(&mut self, id: i64) -> Result<()> {
+        self.db.execute("DELETE FROM tags WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn set_tag(&mut self, id: i64, tag: i64, on: bool) -> Result<()> {
+        let sql = if on {
+            "INSERT OR IGNORE INTO item_tags(item, tag) VALUES(?1, ?2)"
+        } else {
+            "DELETE FROM item_tags WHERE item = ?1 AND tag = ?2"
+        };
+        self.db.execute(sql, [id, tag])?;
+        Ok(())
+    }
+
+    /// Replaces the text of an item, which keeps its place, pin and tags. Returns false when it is gone.
+    ///
+    /// - Its other formats go, because they hold the old text.
+    /// - If another item has this text already, the two become one, with the pin and tags of both.
+    pub fn edit(&mut self, id: i64, text: &str) -> Result<bool> {
+        let format = Format {
+            name: TEXT.into(),
+            data: text.into(),
+        };
+        let Some(clip) = Clip::new(vec![format]) else {
+            return Ok(false);
+        };
+        let tx = self.db.transaction()?;
+        let old: Option<(i64, String, Vec<u8>)> = tx
+            .prepare_cached(&format!(
+                "SELECT copied, text, hash FROM items WHERE id = ?1 AND {NOT_REMOVED}"
+            ))?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        let Some((copied, old_text, old_hash)) = old else {
+            return Ok(false);
+        };
+        let hash = clip.hash();
+        if old_hash == hash {
+            return Ok(true);
+        }
+        let same: Option<(i64, i64, String)> = tx
+            .prepare_cached("SELECT id, copied, text FROM items WHERE hash = ?1")?
+            .query_row([&hash[..]], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        if let Some((same, same_copied, same_text)) = same {
+            tx.execute(
+                "UPDATE items SET pinned = coalesce(pinned, (SELECT pinned FROM items WHERE id = ?2))
+                 WHERE id = ?1",
+                [id, same],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO item_tags SELECT ?1, tag FROM item_tags WHERE item = ?2",
+                [id, same],
+            )?;
+            remove_item(&tx, same, same_copied, &same_text)?;
+            if value(&tx, "current")? == Some(same) {
+                set_value(&tx, "current", id)?;
+            }
+        }
+        unindex_text(&tx, copied, &old_text)?;
+        uncount_words(&tx, &old_text)?;
+        let text = clip.searchable_text();
+        tx.execute(
+            "UPDATE items SET kind = ?2, size = ?3, hash = ?4, text = ?5 WHERE id = ?1",
+            params![id, clip.kind() as i64, clip.size() as i64, &hash[..], text],
+        )?;
+        index_text(&tx, copied, &text)?;
+        count_words(&tx, &text)?;
+        tx.execute("DELETE FROM formats WHERE item = ?1", [id])?;
+        put_formats(&tx, id, &clip)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// The number and size of the items that count for the limits.
+    pub(crate) fn counted(&self) -> Result<(i64, i64)> {
+        let sql = "SELECT items, bytes FROM totals";
+        self.db
+            .query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
+    }
+
+    pub(crate) fn has(&self, clip: &Clip) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM items WHERE hash = ?1")?
+            .exists([&clip.hash()[..]])
+    }
+
+    pub(crate) fn add_tags(&mut self, names: &[String]) -> Result<()> {
+        let tx = self.db.transaction()?;
+        for name in names {
+            put_tag(&tx, name)?;
+        }
+        tx.commit()
+    }
+
+    /// Adds items as they are, without trimming and without the limits. Returns how many were new.
+    pub(crate) fn import(&mut self, items: Vec<Imported>) -> Result<usize> {
+        let tx = self.db.transaction()?;
+        let mut new = 0;
+        for item in items {
+            let known: Option<i64> = tx
+                .prepare_cached("SELECT id FROM items WHERE hash = ?1")?
+                .query_row([&item.clip.hash()[..]], |row| row.get(0))
+                .optional()?;
+            let id = match known {
+                Some(id) => id,
+                None => {
+                    new += 1;
+                    let copied = free_moment(&tx, item.copied.clamp(1, now_micros()))?;
+                    put_item(&tx, &item.clip, copied)?
+                }
+            };
+            tx.prepare_cached("DELETE FROM removed WHERE id = ?1")?
+                .execute([id])?;
+            if let Some(pinned) = item.pinned {
+                tx.prepare_cached("UPDATE items SET pinned = ?2 WHERE id = ?1 AND pinned IS NULL")?
+                    .execute([id, pinned])?;
+            }
+            for name in &item.tags {
+                let tag = put_tag(&tx, name)?;
+                tx.prepare_cached("INSERT OR IGNORE INTO item_tags(item, tag) VALUES(?1, ?2)")?
+                    .execute([id, tag])?;
+            }
+        }
+        tx.commit()?;
+        Ok(new)
+    }
+
     /// Hides an item until `undo_remove` brings it back or `purge_removed` deletes it.
     pub fn remove(&mut self, id: i64) -> Result<()> {
         self.db
@@ -296,10 +535,10 @@ impl Store {
         Ok(())
     }
 
-    /// Hides all unpinned items in the same way.
-    pub fn remove_unpinned(&mut self) -> Result<()> {
+    /// Hides all items that are not kept, in the same way.
+    pub fn remove_unkept(&mut self) -> Result<()> {
         let tx = self.db.transaction()?;
-        mark_unpinned(&tx)?;
+        mark_unkept(&tx)?;
         tx.commit()
     }
 
@@ -358,10 +597,10 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes all unpinned items at once.
+    /// Deletes all items that are not kept.
     pub fn clear(&mut self) -> Result<()> {
         let tx = self.db.transaction()?;
-        mark_unpinned(&tx)?;
+        mark_unkept(&tx)?;
         purge(&tx)?;
         tx.commit()?;
         self.release_space()
@@ -431,6 +670,9 @@ impl Store {
                 _ => {}
             }
         }
+        let ignored: Option<String> = self.value("ignored")?;
+        let ignored = ignored.unwrap_or_default();
+        settings.ignored = ignored.lines().map(Into::into).collect();
         Ok(settings)
     }
 
@@ -460,6 +702,7 @@ impl Store {
         for (name, value) in values {
             set_value(&tx, name, value)?;
         }
+        set_value(&tx, "ignored", settings.ignored.join("\n"))?;
         tx.commit()
     }
 
@@ -540,8 +783,24 @@ fn set_value(db: &Connection, name: &str, value: impl rusqlite::ToSql) -> Result
     Ok(())
 }
 
-/// Adds or moves the item. Returns its id, and whether it keeps the formats it already has.
-fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<(i64, bool)> {
+fn put_tag(db: &Connection, name: &str) -> Result<i64> {
+    db.prepare_cached("INSERT OR IGNORE INTO tags(name) VALUES(?1)")?
+        .execute([name])?;
+    db.prepare_cached("SELECT id FROM tags WHERE name = ?1")?
+        .query_row([name], |row| row.get(0))
+}
+
+/// The first moment from `copied` on that no item has.
+fn free_moment(tx: &Transaction, mut copied: i64) -> Result<i64> {
+    let mut taken = tx.prepare_cached("SELECT 1 FROM items WHERE copied = ?1")?;
+    while taken.exists([copied])? {
+        copied += 1;
+    }
+    Ok(copied)
+}
+
+/// Adds the item, or moves the one with the same content. Returns its id.
+fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<i64> {
     let hash = clip.hash();
     let known: Option<(i64, i64, String)> = tx
         .prepare_cached("SELECT id, copied, text FROM items WHERE hash = ?1")?
@@ -566,7 +825,8 @@ fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<(i64, bool)> {
         ])?;
         index_text(tx, copied, &text)?;
         count_words(tx, &text)?;
-        return Ok((id, false));
+        put_formats(tx, id, clip)?;
+        return Ok(id);
     };
     let keeps_formats = clip.cut_short || copied < before;
     let copied = copied.max(before);
@@ -583,8 +843,18 @@ fn put_item(tx: &Transaction, clip: &Clip, copied: i64) -> Result<(i64, bool)> {
             .execute([id, size])?;
         tx.prepare_cached("DELETE FROM formats WHERE item = ?1")?
             .execute([id])?;
+        put_formats(tx, id, clip)?;
     }
-    Ok((id, keeps_formats))
+    Ok(id)
+}
+
+fn put_formats(tx: &Transaction, id: i64, clip: &Clip) -> Result<()> {
+    let mut insert = tx
+        .prepare_cached("INSERT INTO formats(item, position, name, data) VALUES(?1, ?2, ?3, ?4)")?;
+    for (position, format) in clip.formats().iter().enumerate() {
+        insert.execute(params![id, position as i64, format.name, format.data])?;
+    }
+    Ok(())
 }
 
 fn count_words(tx: &Transaction, text: &str) -> Result<()> {
@@ -598,9 +868,9 @@ fn count_words(tx: &Transaction, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn mark_unpinned(tx: &Transaction) -> Result<()> {
+fn mark_unkept(tx: &Transaction) -> Result<()> {
     tx.execute(
-        "INSERT OR IGNORE INTO removed SELECT id FROM items WHERE pinned IS NULL",
+        "INSERT OR IGNORE INTO removed SELECT id FROM items WHERE NOT kept",
         [],
     )?;
     Ok(())
@@ -649,7 +919,7 @@ fn enforce_limits(tx: &Transaction, settings: &Settings) -> Result<()> {
         let (id, copied, size, text): (i64, i64, i64, String) = tx
             .prepare_cached(
                 "SELECT id, copied, size, text FROM items
-                 WHERE pinned IS NULL ORDER BY copied LIMIT 1",
+                 WHERE NOT kept ORDER BY copied LIMIT 1",
             )?
             .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
         remove_item(tx, id, copied, &text)?;
@@ -661,6 +931,13 @@ fn enforce_limits(tx: &Transaction, settings: &Settings) -> Result<()> {
 
 fn remove_item(tx: &Transaction, id: i64, copied: i64, text: &str) -> Result<()> {
     unindex_text(tx, copied, text)?;
+    uncount_words(tx, text)?;
+    tx.prepare_cached("DELETE FROM items WHERE id = ?1")?
+        .execute([id])?;
+    Ok(())
+}
+
+fn uncount_words(tx: &Transaction, text: &str) -> Result<()> {
     let mut uncount =
         tx.prepare_cached("UPDATE words SET items = items - 1 WHERE word = ?1 RETURNING items")?;
     let mut forget = tx.prepare_cached("DELETE FROM words WHERE word = ?1")?;
@@ -673,8 +950,6 @@ fn remove_item(tx: &Transaction, id: i64, copied: i64, text: &str) -> Result<()>
             forget.execute([&word])?;
         }
     }
-    tx.prepare_cached("DELETE FROM items WHERE id = ?1")?
-        .execute([id])?;
     Ok(())
 }
 
@@ -691,9 +966,26 @@ fn unindex_text(tx: &Transaction, copied: i64, text: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+fn check_totals(store: &Store) {
+    let sql = "SELECT items, bytes, (SELECT count(*) FROM items WHERE NOT kept),
+               (SELECT coalesce(sum(size), 0) FROM items WHERE NOT kept) FROM totals";
+    let read = |r: &Row| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)?]);
+    let [items, bytes, real_items, real_bytes] = store.db.query_row(sql, [], read).unwrap();
+    assert_eq!((items, bytes), (real_items, real_bytes));
+}
+
+/// Checks the search index and the totals against the items.
+#[cfg(test)]
+pub(crate) fn check_index(store: &Store) {
+    check_totals(store);
+    let check = "INSERT INTO item_text(item_text, rank) VALUES('integrity-check', 1)";
+    store.db.execute(check, []).unwrap();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{TEXT, URI_LIST};
+    use crate::URI_LIST;
 
     fn format(name: &str, data: impl AsRef<[u8]>) -> Format {
         Format {
@@ -734,23 +1026,9 @@ mod tests {
         items.into_iter().map(|item| item.text).collect()
     }
 
-    fn check_totals(store: &Store) {
-        let sql = "SELECT items, bytes, (SELECT count(*) FROM items WHERE pinned IS NULL),
-                   (SELECT coalesce(sum(size), 0) FROM items WHERE pinned IS NULL) FROM totals";
-        let read = |r: &Row| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)?]);
-        let [items, bytes, real_items, real_bytes] = store.db.query_row(sql, [], read).unwrap();
-        assert_eq!((items, bytes), (real_items, real_bytes));
-    }
-
     fn count(store: &Store, table: &str) -> i64 {
         let sql = format!("SELECT count(*) FROM {table}");
         store.db.query_row(&sql, [], |r| r.get(0)).unwrap()
-    }
-
-    fn check_index(store: &Store) {
-        check_totals(store);
-        let check = "INSERT INTO item_text(item_text, rank) VALUES('integrity-check', 1)";
-        store.db.execute(check, []).unwrap();
     }
 
     #[test]
@@ -921,6 +1199,169 @@ mod tests {
     }
 
     #[test]
+    fn tagged_items_outlive_limits_and_clears_until_the_tag_goes() {
+        let (_dir, mut store) = store();
+        let two = Settings {
+            max_items: 2,
+            ..Settings::default()
+        };
+        store.save_settings(&two).unwrap();
+        store.save(text("address"), 1).unwrap();
+        let work = store.add_tag("Work").unwrap();
+        let home = store.add_tag("Home").unwrap();
+        assert_eq!(store.add_tag("work").unwrap(), work);
+        store.set_tag(1, work, true).unwrap();
+        store.set_tag(1, work, true).unwrap();
+        store.set_tag(1, home, true).unwrap();
+        for copied in 2..=5 {
+            store.save(text(&format!("item {copied}")), copied).unwrap();
+        }
+        assert_eq!(texts(&store), ["item 5", "item 4", "address"]);
+        assert_eq!(store.kept().unwrap(), 1);
+        store.clear().unwrap();
+        assert_eq!(texts(&store), ["address"]);
+        store.set_tag(1, home, false).unwrap();
+        assert_eq!(store.kept().unwrap(), 1);
+        store.delete_tag(work).unwrap();
+        assert_eq!(texts(&store), ["address"]);
+        assert_eq!(store.kept().unwrap(), 0);
+        check_index(&store);
+        store.clear().unwrap();
+        assert!(texts(&store).is_empty());
+        check_index(&store);
+    }
+
+    #[test]
+    fn lists_and_renames_tags() {
+        let (_dir, mut store) = store();
+        for copied in 1..=4 {
+            store.save(text(&format!("item {copied}")), copied).unwrap();
+        }
+        let work = store.add_tag("Work").unwrap();
+        let home = store.add_tag("Home").unwrap();
+        for id in [1, 2, 4] {
+            store.set_tag(id, work, true).unwrap();
+        }
+        store.set_pinned(3, true).unwrap();
+        store.remove(4).unwrap();
+        let tag = |id, name: &str, items| Tag {
+            id,
+            name: name.into(),
+            items,
+        };
+        assert_eq!(
+            store.tags().unwrap(),
+            [tag(home, "Home", 0), tag(work, "Work", 2)]
+        );
+        assert!(!store.rename_tag(home, "WORK").unwrap());
+        assert!(store.rename_tag(work, "work").unwrap());
+        assert!(store.rename_tag(work, "Acme").unwrap());
+        assert_eq!(store.tags().unwrap()[0], tag(work, "Acme", 2));
+        assert_eq!(store.tags_of(1).unwrap(), [work]);
+        let list = |scope, before| {
+            let items = store.list(scope, before, 1).unwrap();
+            items.iter().map(|item| item.id).collect::<Vec<_>>()
+        };
+        assert_eq!(list(Scope::Tag(work), i64::MAX), [2]);
+        assert_eq!(list(Scope::Tag(work), 2), [1]);
+        assert_eq!(list(Scope::Tag(home), i64::MAX), [0; 0]);
+        assert_eq!(list(Scope::Pinned, i64::MAX), [3]);
+        assert_eq!(list(Scope::All, i64::MAX), [3]);
+    }
+
+    #[test]
+    fn an_edit_keeps_everything_but_the_text() {
+        let (_dir, mut store) = store();
+        let rich = vec![
+            format(TEXT, "old wording"),
+            format("text/html", "<b>old</b>"),
+        ];
+        store.save(Clip::new(rich).unwrap(), 1).unwrap();
+        store.save(text("newer"), 2).unwrap();
+        let tag = store.add_tag("Work").unwrap();
+        store.set_tag(1, tag, true).unwrap();
+        store.set_pinned(1, true).unwrap();
+        let before = store.item(1).unwrap().unwrap();
+        assert!(store.edit(1, "changed\r\nwording ").unwrap());
+        let after = store.item(1).unwrap().unwrap();
+        assert_eq!((after.copied, after.pinned), (before.copied, before.pinned));
+        assert_eq!(after.text, "changed\r\nwording ");
+        assert_eq!(store.tags_of(1).unwrap(), [tag]);
+        let formats = store.formats(1).unwrap().unwrap();
+        assert_eq!(formats, [format(TEXT, "changed\r\nwording ")]);
+        let has_old = "SELECT count(*) FROM words WHERE word = 'old'";
+        let old: i64 = store.db.query_row(has_old, [], |r| r.get(0)).unwrap();
+        assert_eq!(old, 0);
+        check_index(&store);
+
+        assert!(!store.edit(1, "").unwrap());
+        assert!(!store.edit(9, "text").unwrap());
+        store.remove(2).unwrap();
+        assert!(!store.edit(2, "text").unwrap());
+        assert_eq!(texts(&store), ["changed\r\nwording "]);
+    }
+
+    #[test]
+    fn an_edit_joins_an_item_with_the_same_text() {
+        for hidden in [false, true] {
+            let (_dir, mut store) = store();
+            store.save(text("draft"), 1).unwrap();
+            store.save(text("final"), 2).unwrap();
+            let [one, two] = ["One", "Two"].map(|name| store.add_tag(name).unwrap());
+            store.set_tag(1, one, true).unwrap();
+            store.set_tag(2, two, true).unwrap();
+            store.set_pinned(2, true).unwrap();
+            store.set_current(Some(2)).unwrap();
+            if hidden {
+                store.remove(2).unwrap();
+            }
+            assert!(store.edit(1, "final").unwrap());
+            store.undo_remove().unwrap();
+            assert_eq!(texts(&store), ["final"]);
+            let item = store.item(1).unwrap().unwrap();
+            assert!(item.pinned);
+            assert_eq!(store.tags_of(1).unwrap(), [one, two]);
+            assert_eq!(store.current().unwrap(), Some(1));
+            check_index(&store);
+            // The same text again changes nothing.
+            assert!(store.edit(1, "final").unwrap());
+            check_index(&store);
+        }
+    }
+
+    #[test]
+    fn counts_what_new_limits_would_remove() {
+        let (_dir, mut store) = store();
+        for copied in 1..=5 {
+            let long = format!("{copied}{}", "x".repeat(599_999));
+            store.save(text(&long), copied).unwrap();
+        }
+        store.set_pinned(5, true).unwrap();
+        for (max_items, max_total_mb, removed) in [
+            (4, 3, 0),
+            (3, 3, 1),
+            (4, 2, 1),
+            (4, 1, 3),
+            (0, 9, 3),
+            (9, 0, 3),
+        ] {
+            let limits = Settings {
+                max_items,
+                max_total_mb,
+                ..Settings::default()
+            };
+            assert_eq!(store.over_limits(&limits).unwrap(), removed);
+            // The same rule as the limits themselves.
+            let tx = store.db.transaction().unwrap();
+            enforce_limits(&tx, &limits).unwrap();
+            let left: i64 = tx
+                .query_row("SELECT count(*) FROM items", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(left, 5 - removed, "{max_items} {max_total_mb}");
+        }
+    }
+
+    #[test]
     fn lists_pinned_items_apart_in_the_order_of_pinning() {
         let (_dir, mut store) = store();
         for copied in 1..=5 {
@@ -968,12 +1409,12 @@ mod tests {
             store.save(text(value), copied).unwrap();
         }
         store.set_pinned(1, true).unwrap();
-        store.remove_unpinned().unwrap();
+        store.remove_unkept().unwrap();
         assert_eq!(texts(&store), ["pinned"]);
         store.undo_remove().unwrap();
         assert_eq!(texts(&store), ["again", "old", "pinned"]);
 
-        store.remove_unpinned().unwrap();
+        store.remove_unkept().unwrap();
         store.save(text("again"), 4).unwrap();
         store.save(text("new"), 5).unwrap();
         store.purge_removed().unwrap();
@@ -1076,6 +1517,7 @@ mod tests {
             theme: Theme::Dark,
             notify: true,
             setup_done: true,
+            ignored: vec!["/usr/bin/one".into(), "/usr/bin/two words".into()],
         };
         store.save_settings(&changed).unwrap();
         drop(store);

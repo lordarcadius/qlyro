@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use qlyro_core::{Clip, Format, Search, SearchOptions, Store, TEXT};
+use qlyro_core::{Clip, Export, Format, Scope, Search, SearchOptions, Store, TEXT};
 
 const ROUNDS: usize = 15;
 
@@ -103,6 +103,22 @@ fn main() {
         store.save_copy(copy.as_ref()).unwrap();
     }
 
+    // A small tag on items without the common "ing", and a large one.
+    let small = store.add_tag("Small").unwrap();
+    let large = store.add_tag("Large").unwrap();
+    let page = store.recent(400).unwrap();
+    for item in page
+        .iter()
+        .filter(|item| !item.text.contains("ing"))
+        .take(50)
+    {
+        store.set_tag(item.id, small, true).unwrap();
+    }
+    let half = store.recent(items as usize / 2).unwrap();
+    for item in half {
+        store.set_tag(item.id, large, true).unwrap();
+    }
+
     let begin = Instant::now();
     let mut search = Search::open(&path).unwrap();
     println!("open search: {:.1?}", begin.elapsed());
@@ -113,6 +129,10 @@ fn main() {
     };
     let regex = SearchOptions {
         regex: true,
+        ..plain
+    };
+    let inside = |tag| SearchOptions {
+        scope: Scope::Tag(tag),
         ..plain
     };
     for (label, query, options) in [
@@ -130,6 +150,11 @@ fn main() {
         ("case-sensitive", "Bengaluru", case),
         ("case-sensitive, none", "ING", case),
         ("regex, rare", r"invoice for \w+$", regex),
+        ("small tag, common, none", "ing", inside(small)),
+        ("small tag, two letters", "zq", inside(small)),
+        ("large tag, common", "ing", inside(large)),
+        ("large tag, none", "zzqqxx", inside(large)),
+        ("large tag, two letters", "zq", inside(large)),
     ] {
         let mut times: Vec<Duration> = (0..ROUNDS)
             .map(|_| {
@@ -153,13 +178,33 @@ fn main() {
         step(&mut store);
         println!("{label:<26} {:>8.2?}", begin.elapsed());
     };
+    time("small tag, first page", &mut |s| {
+        drop(s.list(Scope::Tag(small), i64::MAX, 50))
+    });
+    time("large tag, first page", &mut |s| {
+        drop(s.list(Scope::Tag(large), i64::MAX, 50))
+    });
+    time("tags and their counts", &mut |s| drop(s.tags()));
+    let export = dir.path().join("export.qlyro");
+    time("export", &mut |s| s.export(&export).unwrap());
+    let mut empty = Store::open(&dir.path().join("empty.db")).unwrap();
+    time("check the export", &mut |_| {
+        drop(Export::open(&export).unwrap())
+    });
+    time("import", &mut |_| {
+        Export::open(&export)
+            .unwrap()
+            .import(&mut empty, |_| ())
+            .unwrap();
+    });
+    time("delete a large tag", &mut |s| s.delete_tag(large).unwrap());
     time("first page", &mut |s| drop(s.unpinned(i64::MAX, 50)));
     time("position of the oldest", &mut |s| drop(s.position(0)));
-    time("clear all", &mut |s| s.remove_unpinned().unwrap());
+    time("clear all", &mut |s| s.remove_unkept().unwrap());
     time("first page after a clear", &mut |s| {
         drop(s.unpinned(i64::MAX, 50))
     });
     time("undo the clear", &mut |s| s.undo_remove().unwrap());
-    time("clear all again", &mut |s| s.remove_unpinned().unwrap());
+    time("clear all again", &mut |s| s.remove_unkept().unwrap());
     time("delete for good", &mut |s| s.purge_removed().unwrap());
 }

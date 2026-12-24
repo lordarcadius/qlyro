@@ -8,11 +8,13 @@ use std::path::PathBuf;
 mod clip;
 mod search;
 mod store;
+mod transfer;
 mod words;
 
 pub use clip::{Clip, Format, Kind, TEXT, URI_LIST, only_text};
 pub use search::{Hit, Search, SearchError, SearchOptions};
-pub use store::{Item, Settings, Store, Theme, now_micros};
+pub use store::{Item, Scope, Settings, Store, Tag, Theme, now_micros};
+pub use transfer::{Export, TransferError};
 
 /// Names inside `data_folder`.
 pub const HISTORY_FILE: &str = "history.db";

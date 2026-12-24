@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use qlyro_core::{Item, SearchOptions, now_micros};
+use qlyro_core::{Item, Scope, SearchOptions, now_micros};
 
 use crate::app::App;
 use crate::list::{Act, List, Select};
@@ -439,6 +439,7 @@ impl Popup {
         let ask = Ask {
             query: self.search.text().into(),
             options: SearchOptions {
+                scope: Scope::All,
                 case_sensitive: self.match_case.is_active(),
                 regex: self.regex.is_active(),
             },

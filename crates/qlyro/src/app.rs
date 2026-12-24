@@ -429,7 +429,7 @@ impl App {
         let app = self.clone();
         glib::spawn_future_local(async move {
             let clear = |writer: &mut Writer| {
-                writer.store.remove_unpinned()?;
+                writer.store.remove_unkept()?;
                 Ok(writer.store.pinned()?.len())
             };
             let Some(pinned) = app.writer.run(clear).await else {

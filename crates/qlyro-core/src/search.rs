@@ -6,7 +6,7 @@ use std::path::Path;
 use regex::bytes::RegexBuilder;
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::store::{Item, NOT_REMOVED, connect};
+use crate::store::{Item, NOT_REMOVED, Scope, connect};
 use crate::words::{self, Words};
 
 /// The index holds groups of three characters, so it cannot find anything shorter.
@@ -18,6 +18,7 @@ const MAPPED_BYTES: i64 = 1 << 30;
 pub struct SearchOptions {
     pub case_sensitive: bool,
     pub regex: bool,
+    pub scope: Scope,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +91,9 @@ impl Search {
         };
         let parts: Vec<&str> = query.split_whitespace().collect();
         let mut hits = Hits::new(limit);
+        if options.scope != Scope::All {
+            hits.scope = Some(self.moments_in(options.scope)?);
+        }
         if options.regex || query.chars().count() < MIN_INDEXED_CHARS {
             let pattern = if options.regex {
                 query.into()
@@ -137,7 +141,19 @@ impl Search {
         Ok(hits.list)
     }
 
-    /// Reads every item, newest first, until enough of them hold the whole search text.
+    /// When the items of `scope` were copied, from new to old. Reading each item of a common word
+    /// to find out would take too long.
+    fn moments_in(&self, scope: Scope) -> Result<Vec<i64>> {
+        let sql = format!(
+            "SELECT copied FROM items WHERE {} ORDER BY copied DESC",
+            scope.rule()
+        );
+        let mut query = self.db.prepare(&sql)?;
+        let moments = query.query_map([], |row| row.get(0))?;
+        Ok(moments.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Reads every item in the scope, newest first, until enough of them hold the whole search text.
     fn scan(&self, matches: impl Fn(i64, &[u8]) -> Result<Match>, hits: &mut Hits) -> Result<()> {
         let mut query = self
             .db
@@ -146,6 +162,9 @@ impl Search {
         let mut with_all_words = Vec::new();
         while !hits.full() {
             let Some(row) = rows.next()? else { break };
+            if !hits.is_in_scope(row.get(0)?) {
+                continue;
+            }
             match matches(row.get(0)?, row.get_ref(1)?.as_bytes().unwrap_or_default())? {
                 Match::Whole => hits.add(self.item(row.get(0)?)?, false),
                 Match::Words if with_all_words.len() < hits.limit => {
@@ -170,7 +189,10 @@ impl Search {
         let mut rows = query.query([expression])?;
         while !hits.full() {
             let Some(row) = rows.next()? else { break };
-            hits.add(self.item(row.get(0)?)?, near);
+            let copied = row.get(0)?;
+            if hits.is_in_scope(copied) {
+                hits.add(self.item(copied)?, near);
+            }
         }
         Ok(())
     }
@@ -291,6 +313,8 @@ enum Match {
 
 struct Hits {
     limit: usize,
+    /// When the items that may be found were copied, from new to old. `None` allows all.
+    scope: Option<Vec<i64>>,
     seen: HashSet<i64>,
     list: Vec<Hit>,
 }
@@ -299,6 +323,7 @@ impl Hits {
     fn new(limit: usize) -> Self {
         Self {
             limit,
+            scope: None,
             seen: HashSet::new(),
             list: Vec::new(),
         }
@@ -306,6 +331,14 @@ impl Hits {
 
     fn full(&self) -> bool {
         self.list.len() >= self.limit
+    }
+
+    fn is_in_scope(&self, copied: i64) -> bool {
+        let newest_first = |moments: &Vec<i64>| {
+            let place = moments.binary_search_by(|moment| copied.cmp(moment));
+            place.is_ok()
+        };
+        self.scope.as_ref().is_none_or(newest_first)
     }
 
     fn add(&mut self, item: Option<Item>, near: bool) {
@@ -511,6 +544,46 @@ mod tests {
         history.store.clear().unwrap();
         assert_eq!(history.find("address"), exact(&["pinned address"]));
         assert_eq!(history.find("adress"), near(&["pinned address"]));
+    }
+
+    #[test]
+    fn searches_only_inside_a_tag_or_the_pinned_items() {
+        let texts = [
+            "red car",
+            "blue car",
+            "green car",
+            "red cat",
+            "a b",
+            "car red",
+        ];
+        let mut history = History::new(&texts);
+        let tag = history.store.add_tag("Work").unwrap();
+        for id in [1, 2, 4, 5, 6] {
+            history.store.set_tag(id, tag, true).unwrap();
+        }
+        history.store.remove(6).unwrap();
+        history.store.set_pinned(3, true).unwrap();
+        let find = |query: &str, scope, case_sensitive, regex| {
+            let options = SearchOptions {
+                case_sensitive,
+                regex,
+                scope,
+            };
+            let hits = history.find_with(query, options);
+            hits.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+        };
+        let work = Scope::Tag(tag);
+        assert_eq!(find("car", work, false, false), ["blue car", "red car"]);
+        assert_eq!(find("car red", work, false, false), ["red car"]);
+        assert_eq!(find("blu car", work, false, false), ["blue car"]);
+        assert_eq!(find("bleu", work, false, false), ["blue car"]);
+        assert_eq!(find("green", work, false, false), [""; 0]);
+        assert_eq!(find("b", work, false, false), ["a b", "blue car"]);
+        assert_eq!(find("car", work, true, false), ["blue car", "red car"]);
+        assert_eq!(find("^red", work, false, true), ["red cat", "red car"]);
+        assert_eq!(find("car", Scope::Pinned, false, false), ["green car"]);
+        assert_eq!(find("", Scope::Pinned, false, false), ["green car"]);
+        assert_eq!(find("car", Scope::Tag(99), false, false), [""; 0]);
     }
 
     #[test]
