@@ -65,6 +65,8 @@ impl Preview {
         pages.add_child(&problem);
         let info = gtk::Label::builder()
             .xalign(0.0)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .css_classes(["info"])
             .build();
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -145,6 +147,8 @@ impl Preview {
         self.scroll.set_focusable(false);
         self.text.set_can_focus(true);
         self.text.set_accepts_tab(false);
+        // For good, because GTK 4.6 can abort when a text loses its cursor again.
+        self.text.set_cursor_visible(true);
     }
 
     /// Lets the person change `text`, which is all of the item's text.
@@ -156,7 +160,6 @@ impl Preview {
         buffer.set_modified(false);
         buffer.place_cursor(&buffer.start_iter());
         self.text.set_editable(true);
-        self.text.set_cursor_visible(true);
         self.text.set_accepts_tab(true);
         self.text.grab_focus();
     }
@@ -177,7 +180,6 @@ impl Preview {
 
     pub fn stop_editing(&self) {
         self.text.set_editable(false);
-        self.text.set_cursor_visible(false);
         self.text.set_accepts_tab(false);
         self.forget();
     }

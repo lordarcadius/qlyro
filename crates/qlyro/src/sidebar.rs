@@ -7,7 +7,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use qlyro_core::{Scope, Tag};
 
-use crate::parts::{icon_button, label};
+use crate::parts::{icon_button, label, named, text_field};
 
 const MAX_NAME: i32 = 40;
 
@@ -33,6 +33,7 @@ pub struct Sidebar {
     /// One group, so that only one place is active.
     fixed: [(Place, gtk::ToggleButton); 3],
     list: gtk::Box,
+    scroll: gtk::ScrolledWindow,
     tags: RefCell<Vec<(Tag, gtk::ToggleButton, gtk::Button)>>,
     place: Cell<Place>,
 }
@@ -41,21 +42,19 @@ fn place_button(name: &str) -> gtk::ToggleButton {
     let text = label(name, "name");
     text.set_wrap(false);
     text.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let button = gtk::ToggleButton::builder()
-        .child(&text)
-        .focus_on_click(false)
-        .hexpand(true)
-        .build();
+    let button: gtk::ToggleButton = named(name);
+    button.set_child(Some(&text));
+    button.set_focus_on_click(false);
+    button.set_hexpand(true);
     button.add_css_class("place");
     button
 }
 
 /// A field for the name of a tag. `done` gets the name when it is not empty.
 pub fn name_field(hint: &str, done: impl Fn(String) + 'static) -> gtk::Text {
-    let field = gtk::Text::builder()
-        .placeholder_text(hint)
-        .max_length(MAX_NAME)
-        .build();
+    let field = text_field(hint);
+    field.set_placeholder_text(Some(hint));
+    field.set_max_length(MAX_NAME);
     field.connect_activate(move |field| {
         let name = field.text().trim().to_string();
         if !name.is_empty() {
@@ -65,14 +64,18 @@ pub fn name_field(hint: &str, done: impl Fn(String) + 'static) -> gtk::Text {
     field
 }
 
-/// A small box above the window, which belongs to `button`.
+/// A small box above the window, which belongs to `button`. The focus goes back to where it was.
 pub fn popover(button: &impl IsA<gtk::Widget>, content: &impl IsA<gtk::Widget>) -> gtk::Popover {
     let popover = gtk::Popover::builder()
         .child(content)
         .has_arrow(false)
         .build();
     popover.set_parent(button);
-    popover.connect_closed(|popover| {
+    let before = button.root().and_then(|root| root.focus());
+    popover.connect_closed(move |popover| {
+        if let Some(before) = &before {
+            before.grab_focus();
+        }
         let popover = popover.clone();
         // Later, because GTK still uses it now.
         glib::idle_add_local_once(move || popover.unparent());
@@ -126,7 +129,7 @@ impl Sidebar {
         let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let scroll = gtk::ScrolledWindow::builder()
             .child(&list)
-            .can_focus(true)
+            .can_focus(false)
             .focusable(false)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
@@ -147,6 +150,7 @@ impl Sidebar {
             act,
             fixed,
             list,
+            scroll,
             tags: RefCell::default(),
             place: Cell::new(Place::Items(Scope::All)),
         }
@@ -200,6 +204,8 @@ impl Sidebar {
         });
         let rows = rows.collect();
         self.tags.replace(rows);
+        // The Tab key would get stuck in an empty one.
+        self.scroll.set_can_focus(!tags.is_empty());
     }
 }
 

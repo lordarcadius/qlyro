@@ -21,20 +21,40 @@ pub fn button(text: &str, tip: &str) -> gtk::Button {
         .build()
 }
 
+/// Makes a widget with a name for screen readers, which the widget does not show itself.
+/// The Rust binding for GTK 4.6 cannot set that name, but a UI description can.
+pub fn named<T: IsA<glib::Object>>(name: &str) -> T {
+    let (class, name) = (T::static_type().name(), glib::markup_escape_text(name));
+    let description = format!(
+        "<interface><object class='{class}' id='widget'>\
+         <accessibility><property name='label'>{name}</property></accessibility>\
+         </object></interface>"
+    );
+    let builder = gtk::Builder::from_string(&description);
+    builder.object("widget").expect("the description has it")
+}
+
 pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
-    gtk::Button::builder()
-        .child(&gtk::Image::from_icon_name(icon))
-        .tooltip_text(tip)
-        .focus_on_click(false)
-        .build()
+    let button: gtk::Button = named(tip);
+    button.set_child(Some(&gtk::Image::from_icon_name(icon)));
+    button.set_tooltip_text(Some(tip));
+    button.set_focus_on_click(false);
+    button
+}
+
+pub fn text_field(name: &str) -> gtk::Text {
+    let field: gtk::Text = named(name);
+    // Without it, screen readers do not see the field at all.
+    field.set_property("accessible-role", gtk::AccessibleRole::TextBox);
+    field
 }
 
 pub fn toggle(tip: &str) -> gtk::ToggleButton {
-    gtk::ToggleButton::builder()
-        .tooltip_text(tip)
-        .focus_on_click(false)
-        .valign(gtk::Align::Center)
-        .build()
+    let button: gtk::ToggleButton = named(tip);
+    button.set_tooltip_text(Some(tip));
+    button.set_focus_on_click(false);
+    button.set_valign(gtk::Align::Center);
+    button
 }
 
 /// A line with a text at its start and something to use at its end.
@@ -48,8 +68,16 @@ pub fn row(text: &impl IsA<gtk::Widget>, end: &impl IsA<gtk::Widget>) -> gtk::Bo
     row
 }
 
-pub fn switch(on: bool) -> gtk::Switch {
-    gtk::Switch::builder().active(on).build()
+pub fn switch(name: &str, on: bool) -> gtk::Switch {
+    let switch: gtk::Switch = named(name);
+    switch.set_active(on);
+    switch
+}
+
+/// A line with a switch and its name.
+pub fn switch_row(name: &str, on: bool) -> (gtk::Box, gtk::Switch) {
+    let switch = switch(name, on);
+    (row(&label(name, "name"), &switch), switch)
 }
 
 /// One of a few values, shown side by side.
@@ -119,10 +147,9 @@ pub struct SearchField {
 
 impl SearchField {
     pub fn new(hint: &str) -> Self {
-        let text = gtk::Text::builder()
-            .placeholder_text(hint)
-            .hexpand(true)
-            .build();
+        let text = text_field(hint);
+        text.set_placeholder_text(Some(hint));
+        text.set_hexpand(true);
         let match_case = toggle("Match case");
         match_case.set_label("Aa");
         let regex = toggle("Regular expression");

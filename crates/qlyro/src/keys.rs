@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use crate::parts::{label, row};
+use crate::parts::{label, named, row};
 use crate::shortcuts::{self, Owner, Shortcut, key_names};
 
 pub struct KeyPicker {
@@ -16,6 +16,8 @@ pub struct KeyPicker {
     /// The next keys become the shortcut.
     listening: Cell<bool>,
     button: gtk::Button,
+    /// Inside the button. A label of the button itself would replace its name for screen readers.
+    caption: gtk::Label,
     note: gtk::Label,
 }
 
@@ -30,13 +32,17 @@ impl KeyPicker {
         let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
         text.append(&label(shortcut.name, "name"));
         text.append(&note);
-        let button = gtk::Button::builder().css_classes(["keys"]).build();
+        let button: gtk::Button = named(shortcut.name);
+        button.add_css_class("keys");
+        let caption = gtk::Label::new(None);
+        button.set_child(Some(&caption));
         let picker = Rc::new(Self {
             widget: row(&text, &button),
             shortcut,
             keys: RefCell::new(shortcut.keys()),
             listening: Cell::new(false),
             button,
+            caption,
             note,
         });
         picker.show();
@@ -46,7 +52,7 @@ impl KeyPicker {
             move |button| {
                 picker.listening.set(true);
                 button.grab_focus();
-                button.set_label("Press the keys");
+                picker.caption.set_label("Press the keys");
                 picker.say("Esc keeps the shortcut as it is.");
             }
         ));
@@ -141,7 +147,8 @@ impl KeyPicker {
 
     fn show(&self) {
         let keys = self.keys.borrow();
-        self.button.set_label(&names(&keys));
+        self.caption.set_label(&names(&keys));
+        self.button.set_tooltip_text(Some(&names(&keys)));
         self.say(&match shortcuts::owner(&keys, self.shortcut) {
             None => String::new(),
             Some(Owner::Notifications) => {

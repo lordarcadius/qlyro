@@ -51,6 +51,10 @@ fn main() -> ExitCode {
     ExitCode::from(gtk_app.run().get())
 }
 
+fn on_wayland() -> bool {
+    std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
+}
+
 /// The path for the shortcuts, which do not know where the app is.
 fn program() -> String {
     let installed = "/usr/bin/qlyro";

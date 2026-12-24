@@ -8,7 +8,7 @@ use gtk::prelude::*;
 
 use crate::app::App;
 use crate::keys::KeyPicker;
-use crate::parts::{ThemeChoice, label, row, switch};
+use crate::parts::{ThemeChoice, label, row, switch_row};
 use crate::shortcuts::{self, OPEN, OTHERS, Shortcut, key_names};
 
 const NAME: &str = "setup";
@@ -74,11 +74,10 @@ impl Setup {
             .build();
         let open_keys = KeyPicker::new(&OPEN, |_| {});
         content.append(&open_keys.widget);
-        let login = switch(true);
-        content.append(&row(&label("Start when I log in", "name"), &login));
-        let notify = switch(false);
-        let text = "Show a notification for each copy";
-        content.append(&row(&label(text, "name"), &notify));
+        let (line, login) = switch_row("Start when I log in", true);
+        content.append(&line);
+        let (line, notify) = switch_row("Show a notification for each copy", false);
+        content.append(&line);
         let theme = ThemeChoice::new(glib::clone!(
             #[weak]
             app,

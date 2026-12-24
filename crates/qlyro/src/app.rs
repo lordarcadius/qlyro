@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,8 @@ use crate::writer::{Copied, Step, Writer};
 
 /// How long the app gathers changes of the history before it reads them, in milliseconds.
 const GATHER_MS: i32 = 30;
+/// How often the app looks for changes when nothing tells it about them.
+const LOOK_TIME: Duration = Duration::from_secs(1);
 const UNDO_TIME: Duration = Duration::from_secs(10);
 const MESSAGE_TIME: Duration = Duration::from_secs(4);
 const REPEAT_TIME: Duration = Duration::from_millis(100);
@@ -136,16 +138,7 @@ impl App {
         });
         app.notifier.set(notifier).ok().expect("one notifier");
 
-        let monitor = gio::File::for_path(folder)
-            .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-            .context("cannot watch the history")?;
-        monitor.set_rate_limit(GATHER_MS);
-        monitor.connect_changed(glib::clone!(
-            #[weak]
-            app,
-            move |_, _, _, _| app.look_for_changes()
-        ));
-        app.monitor.set(monitor).expect("one monitor");
+        app.watch(&folder);
         app.look_for_changes();
         app.start_recorder();
 
@@ -159,6 +152,35 @@ impl App {
             }
         ));
         Ok(app)
+    }
+
+    /// Notices changes of the history by the recorder.
+    fn watch(self: &Rc<Self>, folder: &Path) {
+        let monitor = gio::File::for_path(folder)
+            .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE);
+        match monitor {
+            Ok(monitor) => {
+                monitor.set_rate_limit(GATHER_MS);
+                monitor.connect_changed(glib::clone!(
+                    #[weak(rename_to = app)]
+                    self,
+                    move |_, _, _, _| app.look_for_changes()
+                ));
+                self.monitor.set(monitor).expect("one monitor");
+            }
+            // All programs of a person share a small number of these.
+            Err(error) => {
+                eprintln!("qlyro: cannot watch the history, so it looks once a second: {error}");
+                let app = Rc::downgrade(self);
+                glib::timeout_add_local(LOOK_TIME, move || match app.upgrade() {
+                    Some(app) => {
+                        app.look_for_changes();
+                        glib::ControlFlow::Continue
+                    }
+                    None => glib::ControlFlow::Break,
+                });
+            }
+        }
     }
 
     fn obey(self: &Rc<Self>, command: &str) -> glib::ExitCode {

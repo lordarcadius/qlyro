@@ -49,6 +49,8 @@ pub struct Window {
     message: Message,
     question: Question,
     answer: RefCell<Option<async_channel::Sender<bool>>>,
+    /// What had the focus before the question.
+    asked_from: RefCell<Option<gtk::Widget>>,
     state: State,
 }
 
@@ -214,6 +216,7 @@ impl Window {
             message,
             question,
             answer: RefCell::default(),
+            asked_from: RefCell::default(),
             state: State {
                 place: Cell::new(Place::Items(Scope::All)),
                 asked: Cell::default(),
@@ -229,7 +232,12 @@ impl Window {
         window
     }
 
+    /// Brings the window to the front. GNOME refuses that on Wayland for a choice in the bar menu,
+    /// but a window that appears anew always comes to the front.
     pub fn present(&self) {
+        if crate::on_wayland() && self.window.is_visible() && !self.window.is_active() {
+            self.window.set_visible(false);
+        }
         self.window.present();
     }
 
@@ -498,7 +506,7 @@ impl Window {
         self.list
             .fill(rows::long(&moments, &items, current, now_micros()));
         if let Content::Long { read, .. } = &mut self.state.listing.borrow_mut().content {
-            *read = items;
+            read.extend(items);
         }
         self.show_detail();
     }
@@ -611,6 +619,7 @@ impl Window {
                 .build();
             let popover = popover(&window.actions.tags, &content);
             let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            let has_tags = !tags.is_empty();
             for tag in tags {
                 let choice = gtk::CheckButton::builder()
                     .label(&tag.name)
@@ -627,6 +636,7 @@ impl Window {
             }
             let scroll = gtk::ScrolledWindow::builder()
                 .child(&list)
+                .can_focus(has_tags)
                 .focusable(false)
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .propagate_natural_height(true)
@@ -691,8 +701,9 @@ impl Window {
 
     fn start_editing(&self, id: i64, text: &str) {
         self.state.editing.set(Some(id));
-        self.show_editing(true);
+        // First, because it takes the focus from the search field, which is switched off then.
         self.preview.edit(text);
+        self.show_editing(true);
     }
 
     fn show_editing(&self, on: bool) {
@@ -722,8 +733,8 @@ impl Window {
     fn stop_editing(self: &Rc<Self>) {
         self.state.editing.set(None);
         self.show_editing(false);
-        self.preview.stop_editing();
         self.search.text.grab_focus();
+        self.preview.stop_editing();
         self.show_detail();
     }
 
@@ -841,18 +852,22 @@ impl Window {
         // A question that was still open counts as answered with no.
         self.answer.replace(Some(sender));
         self.question.set(title, detail, yes, removes);
+        if !self.question.veil.is_visible() {
+            let focus = gtk::prelude::RootExt::focus(&self.window);
+            self.asked_from.replace(focus);
+        }
         self.question.veil.set_visible(true);
-        self.content.set_can_focus(false);
         self.question.yes.grab_focus();
+        self.content.set_can_focus(false);
         answer.recv().await.unwrap_or(false)
     }
 
     fn answer(&self, yes: bool) {
-        self.question.veil.set_visible(false);
         self.content.set_can_focus(true);
-        if self.state.place.get() != Place::Settings {
-            self.search.text.grab_focus();
+        if let Some(widget) = self.asked_from.take() {
+            widget.grab_focus();
         }
+        self.question.veil.set_visible(false);
         if let Some(answer) = self.answer.take() {
             let _ = answer.try_send(yes);
         }

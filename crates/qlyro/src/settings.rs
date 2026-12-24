@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -11,7 +12,7 @@ use qlyro_core::{IgnoredApp, Settings};
 
 use crate::app::App;
 use crate::keys::KeyPicker;
-use crate::parts::{Choice, ThemeChoice, button, label, row, switch};
+use crate::parts::{Choice, ThemeChoice, button, label, row, switch, text_field};
 use crate::preview::grouped;
 use crate::programs;
 use crate::shortcuts::{self, OPEN, OTHERS};
@@ -26,7 +27,9 @@ const CLEARS: [(u32, &str); 4] = [
 ];
 /// Above this, a number is a typing mistake.
 const MAX_LIMIT: u32 = 10_000_000;
+const LAYOUT_TIME: Duration = Duration::from_millis(50);
 const EXTENSION: &str = "qlyro";
+const LOGIN: &str = "Start when I log in";
 
 type Get<T> = fn(&Settings) -> T;
 type Set<T> = fn(&mut Settings, T);
@@ -90,7 +93,7 @@ impl SettingsPage {
             app: Rc::downgrade(app),
             widget,
             page,
-            login: switch(false),
+            login: switch(LOGIN, false),
             theme,
             clear,
             toggles: RefCell::default(),
@@ -108,7 +111,7 @@ impl SettingsPage {
 
     fn build(self: &Rc<Self>) {
         self.heading("General");
-        self.add("Start when I log in", "", &self.login);
+        self.add(LOGIN, "", &self.login);
         self.login.connect_state_set(glib::clone!(
             #[weak(rename_to = page)]
             self,
@@ -181,8 +184,7 @@ impl SettingsPage {
             |settings| settings.private,
             |settings, on| settings.private = on,
         );
-        let on_wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland");
-        let detail = if on_wayland {
+        let detail = if crate::on_wayland() {
             "Copies from these apps are never saved. On Wayland this does not work for some apps, \
              such as Chrome and VS Code."
         } else {
@@ -200,7 +202,7 @@ impl SettingsPage {
         self.heading("Data");
         let export = button("Export", "Save the history in a file");
         self.on_click(&export, |page| page.choose_file(true));
-        let what = "One file with all items, pins and tags. Anyone with the file can read them.";
+        let what = "All items, pins and tags. Anyone with the file can read them.";
         self.add("Export the history", what, &export);
         let import = button("Import", "Add the items of an exported file");
         self.on_click(&import, |page| page.choose_file(false));
@@ -231,7 +233,7 @@ impl SettingsPage {
     }
 
     fn toggle(self: &Rc<Self>, name: &str, detail: &str, get: Get<bool>, set: Set<bool>) {
-        let switch = switch(false);
+        let switch = switch(name, false);
         self.add(name, detail, &switch);
         switch.connect_state_set(glib::clone!(
             #[weak(rename_to = page)]
@@ -249,12 +251,11 @@ impl SettingsPage {
     }
 
     fn limit(self: &Rc<Self>, name: &str, detail: &str, unit: &str, get: Get<u32>, set: Set<u32>) {
-        let field = gtk::Text::builder()
-            .input_purpose(gtk::InputPurpose::Digits)
-            .max_length(10)
-            .width_chars(7)
-            .max_width_chars(7)
-            .build();
+        let field = text_field(name);
+        field.set_input_purpose(gtk::InputPurpose::Digits);
+        field.set_max_length(10);
+        field.set_width_chars(7);
+        field.set_max_width_chars(7);
         let end = gtk::Box::builder()
             .css_classes(["number"])
             .spacing(6)
@@ -289,7 +290,7 @@ impl SettingsPage {
         self.theme.set(settings.theme);
         self.clear.set(settings.clear_every_minutes);
         for toggle in self.toggles.borrow().iter() {
-            toggle.switch.set_active((toggle.get)(settings));
+            turn(&toggle.switch, (toggle.get)(settings));
         }
         for limit in self.limits.borrow().iter() {
             if !limit.field.has_focus() {
@@ -318,7 +319,7 @@ impl SettingsPage {
         glib::spawn_future_local(async move {
             let on = app.services().starts_at_login().await;
             page.showing.set(true);
-            page.login.set_active(on);
+            turn(&page.login, on);
             page.showing.set(false);
         });
     }
@@ -493,7 +494,20 @@ impl SettingsPage {
             };
             page.result.set_label(&result);
             page.result.set_visible(true);
+            // The page is longer only after its next layout.
+            glib::timeout_add_local_once(LAYOUT_TIME, move || {
+                let place = page.widget.vadjustment();
+                place.set_value(place.upper());
+            });
         });
+    }
+}
+
+/// Leaves a switch alone that is right already, because setting it stops a click that GTK is still
+/// animating.
+fn turn(switch: &gtk::Switch, on: bool) {
+    if switch.is_active() != on {
+        switch.set_active(on);
     }
 }
 

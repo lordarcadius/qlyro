@@ -125,7 +125,7 @@ impl Popup {
         panel.add_overlay(&question.veil);
         let window = gtk::ApplicationWindow::builder()
             .application(gtk_app)
-            .title("Qlyro")
+            .title("Clipboard history")
             .icon_name(crate::ID)
             .decorated(false)
             .child(&panel)
