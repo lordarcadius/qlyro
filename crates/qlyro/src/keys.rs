@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
+use crate::app::App;
 use crate::parts::{label, named, row};
 use crate::shortcuts::{self, Owner, Shortcut, key_names};
 
@@ -98,10 +99,11 @@ impl KeyPicker {
     }
 
     /// Takes the keys from GNOME's notifications if they have them, and saves the shortcut.
-    pub fn save(&self) -> bool {
+    pub fn save(&self, app: &Rc<App>) -> bool {
         let keys = self.keys();
         if self.owner() == Some(Owner::Notifications) {
             shortcuts::take_from_notifications(&keys);
+            app.remember_taken(keys.clone());
         }
         shortcuts::save(self.shortcut, &keys, &crate::program())
     }

@@ -145,6 +145,8 @@ pub struct Settings {
     pub paste: bool,
     pub setup_done: bool,
     pub ignored: Vec<IgnoredApp>,
+    /// Keys that GNOME's notifications gave away, which get them back when Qlyro is removed.
+    pub taken_keys: Vec<String>,
 }
 
 impl Default for Settings {
@@ -162,6 +164,7 @@ impl Default for Settings {
             paste: false,
             setup_done: false,
             ignored: Vec::new(),
+            taken_keys: Vec::new(),
         }
     }
 }
@@ -707,6 +710,12 @@ impl Store {
                 name: name.into(),
             })
             .collect();
+        let taken: Option<String> = self.value("taken_keys")?;
+        settings.taken_keys = taken
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect();
         Ok(settings)
     }
 
@@ -749,6 +758,7 @@ impl Store {
             })
             .collect();
         set_value(&tx, "ignored", ignored.join("\n"))?;
+        set_value(&tx, "taken_keys", settings.taken_keys.join("\n"))?;
         enforce_limits(&tx, settings)?;
         tx.commit()?;
         self.release_space()
@@ -1671,6 +1681,7 @@ mod tests {
             paste: true,
             setup_done: true,
             ignored: vec![app("/usr/bin/one", "One"), app("/two words", "Two Words")],
+            taken_keys: vec!["<Super>v".into(), "<Super>m".into()],
         };
         store.save_settings(&changed).unwrap();
         drop(store);

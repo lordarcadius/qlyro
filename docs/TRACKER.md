@@ -4,7 +4,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 ## Stages
 
-- Stage 0, proof: done on X11 and Wayland, in hidden sessions. Real Wayland login check: before release.
+- Stage 0, proof: done on X11 and Wayland, in hidden sessions.
 - Stage 1: done on X11 and Wayland, in hidden sessions. The Kronos check passed.
 - Stage 2: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
   - Open, for Vipul to accept or not: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
@@ -12,9 +12,10 @@ Status is one of: to do, building, testing, done. A feature is done only after i
   - Open, for Vipul to accept or not, both with 100,000 items. See `BENCHMARKS.md`.
     - Memory on X11 after a search is 115 to 122 MB. The target of 100 MB is for the idle app, which takes 53 MB.
     - Searching inside a tag with 50,000 items takes 17 to 34 ms, over the target of 16 ms.
-- Stage 4: testing on X11. All checks pass in hidden sessions. The Kronos check is next.
+- Stage 4: done on X11, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
   - Open, for Vipul to decide: how to paste on Wayland. See `DECISIONS.md`.
-- Stage 5: to do.
+- Stage 5: testing. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland. The Kronos check is next.
+  - Open, for Vipul to do: install it on this PC, log in once with Wayland, and use it daily.
 
 ## Stage 1 features
 
@@ -67,7 +68,19 @@ The names are the checks of `tools/session/check_window.py`, which uses the wind
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 27 | Auto-paste, with the right shortcut in terminals | testing | pass | only copies, waits for the decision | `check_paste.py` with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer, `finds_the_key_in_the_layout_in_use` |
+| 27 | Auto-paste, with the right shortcut in terminals | done on X11 | pass | only copies, waits for the decision | `check_paste.py` with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer, and with three other layouts, `finds_the_key_in_the_layout_in_use` |
+
+## Stage 5, the package
+
+| What | X11 | Wayland | Proved by |
+|---|---|---|---|
+| Install, and set up from the icon | pass | pass | `an installation starts nothing`, `the first start sets everything up` |
+| Start at a real login, copy, and bring an item back with `Super+V` | pass | pass | `both programs start at login`, `copies are saved`, `Super V brings the older one back` |
+| Upgrade | pass, started from the icon | pass, started at login | `an upgrade restarts both`, `an upgrade changes nothing else` |
+| Removal | pass | pass | `a removal ends both programs`, `only the person's own shortcut stays`, `the notifications get Super V back`, `the history stays` |
+| New installation after a removal | | pass | `a new installation shows the setup again`, `and finds the old history` |
+
+The names are the checks of `tools/package/check_package.py`.
 
 ## Later versions
 

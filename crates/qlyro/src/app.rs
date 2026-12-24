@@ -466,6 +466,12 @@ impl App {
         changed.is_some()
     }
 
+    pub fn remember_taken(self: &Rc<Self>, keys: String) {
+        let app = self.clone();
+        let add = move |settings: &mut Settings| settings.taken_keys.push(keys);
+        glib::spawn_future_local(async move { app.change_settings(add).await });
+    }
+
     /// Returns what to tell the person.
     pub async fn export(&self, path: PathBuf) -> String {
         let name = path.file_name().unwrap_or_default().to_string_lossy();

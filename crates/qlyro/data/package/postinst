@@ -1,0 +1,29 @@
+#!/bin/sh
+# For each logged-in person: makes the services known, and starts the new programs in place of the old ones that run.
+set -e
+
+# Opened from its icon, the app runs outside its service. Its replaced file has another name now.
+app_of() {
+    for pid in $(pgrep --uid "$1" --exact qlyro); do
+        case $(readlink "/proc/$pid/exe") in
+            /usr/bin/qlyro*) echo "$pid" ;;
+        esac
+    done
+}
+
+if [ "$1" = configure ]; then
+    for uid in $(systemctl --no-legend list-units 'user@*' | sed -n 's/.*user@\([0-9]*\)\.service.*/\1/p'); do
+        services="systemctl --user --machine=$uid@"
+        $services daemon-reload || continue
+        $services try-restart qlyro-recorder.service || true
+        old=$(app_of "$uid")
+        if [ -n "$old" ]; then
+            $services stop qlyro.service || true
+            for pid in $old; do
+                kill "$pid" 2>/dev/null || true
+                timeout 10 tail --pid="$pid" -f /dev/null || true
+            done
+            $services start qlyro.service || true
+        fi
+    done
+fi

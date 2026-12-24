@@ -2,12 +2,24 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-24: Stage 5, the package
+- **The package starts nothing.** The first start from the icon shows the setup, which adds the shortcuts and the start at login for that person.
+- **An upgrade restarts what runs, always as a service.** Opened from its icon, the app runs outside its service, so systemd alone would miss it and the old program would stay.
+- **A removal takes back all that the setup changed, but not the history.** The app does that itself with `qlyro undo-setup`, which the package runs as each logged-in person. It lets the setup show again after a new installation.
+- **The app remembers which keys it took from GNOME's notifications,** and gives back only those.
+- **The package is tested in a virtual machine with a real Ubuntu 22.04 desktop,** with real logins on X11 and Wayland. It needs no admin rights here, and nothing of it touches this PC. Hidden sessions cannot test this, because the package's scripts need a real systemd and admin rights.
+- **Known limits:**
+  - A person who is logged out during a removal keeps Qlyro's shortcuts and links to its services, because their settings cannot be reached. Nothing breaks, but the shortcuts do nothing.
+  - If somebody deletes the history folder by hand, the note about the taken keys goes with it. A removal then leaves the notifications on `Super+M` only.
+- **Open, for Vipul to decide before anyone else gets the package:** a licence, and a contact address. The package names none today.
+
 ## 2026-12-24: Stage 4, auto-paste on X11
 - **Pasting is a setting that is off at first,** like "Paste on select" in Clipboard Indicator. It counts for the popup and the bar menu. The Copy button of the window never pastes, because the window stays in front.
 - **The app presses the keys itself, through XTEST,** which X11 allows to every program. No admin rights are needed.
 - **It pastes only when a real app has the keyboard.** For a moment after the popup closes, the X server gives the keyboard to the background. Keys sent then were lost in 5 of 110 pastes. With that moment left out, 200 of 200 arrived.
-- **It waits until Shift, Ctrl, Alt and Super are up,** because a held key would make another shortcut out of ours. If that or an app takes longer than a second, the item is only copied.
+- **It waits until Shift, Ctrl, Alt, AltGr and Super are up,** because a held key would make another shortcut out of ours. If that or an app takes longer than a second, the item is only copied.
 - **Terminals get `Ctrl+Shift+V`,** by a list of the known ones. All others get `Ctrl+V`.
+- **The key for `v` comes from the keyboard layout in use.** If that has none, such as a Russian one, the key of another layout is pressed, as apps expect.
 - **Wayland is still open.** There the item is only copied, and the page says so. Two ways are possible, and Vipul decides: a small helper with admin rights, or GNOME's own remote control interface, which needs no rights but is not meant for apps.
 - **Known limits:**
   - A terminal inside another app, such as the one in VS Code, gets `Ctrl+V`.

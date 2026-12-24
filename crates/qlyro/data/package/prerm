@@ -1,0 +1,17 @@
+#!/bin/sh
+# For each logged-in person: ends the programs and takes back what the setup changed. The history stays.
+set -e
+
+if [ "$1" = remove ]; then
+    for uid in $(systemctl --no-legend list-units 'user@*' | sed -n 's/.*user@\([0-9]*\)\.service.*/\1/p'); do
+        systemctl --user --machine="$uid@" stop qlyro.service qlyro-recorder.service || true
+        # Opened from its icon, the app runs outside its service.
+        for pid in $(pgrep --uid "$uid" --exact qlyro); do
+            if [ "$(readlink "/proc/$pid/exe")" = /usr/bin/qlyro ]; then
+                kill "$pid" 2>/dev/null || true
+                timeout 10 tail --pid="$pid" -f /dev/null || true
+            fi
+        done
+        systemd-run --user --machine="$uid@" --quiet --collect --wait /usr/bin/qlyro undo-setup || true
+    done
+fi

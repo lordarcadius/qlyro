@@ -7,7 +7,9 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - `crates/qlyro-recorder`: background program that records copies and puts them back. `recorder.rs` talks to the clipboard, `history.rs` decides what happens to a copy, `saver.rs` runs those decisions and all disk work on a second thread.
 - `crates/qlyro-windows`: finds the program behind a copy and the open apps, on X11 and Wayland, and pastes into an app on X11.
 - `crates/qlyro`: the app with the bar menu, popup, main window, notifications and setup (GTK 4). `app.rs` connects the parts. All database and picture work runs on the threads of `worker.rs`. `data/share` holds the files that the package installs.
+- `crates/qlyro/data/package`: what the package does for each logged-in person at an install, upgrade and removal.
 - `tools/session`: runs both programs in hidden GNOME sessions, with real apps, keys and mouse.
+- `tools/package`: tests the package in a virtual machine with a real Ubuntu desktop.
 
 ## Commands
 - Build needs `libgtk-4-dev`
@@ -19,6 +21,8 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - App on both sessions, about two minutes: `cargo build && python3 tools/session/check_popup.py`. It takes `x11` and `wayland` too. The path of a large history, made with `cargo bench -p qlyro-core --bench history -- /path/100k.db`, times the popup with it instead (needs `cargo build --release`).
 - Main window on both sessions, about four minutes: `cargo build && python3 tools/session/check_window.py`. It takes `x11` and `wayland` too. `app_check.py` holds what it shares with the popup check, and `controls.py` reads the window through the accessibility service.
 - Pasting into real apps, about two minutes: `cargo build && python3 tools/session/check_paste.py`. It needs gedit, GNOME Terminal, Chrome, VS Code and LibreOffice.
+- Package: `cargo deb -p qlyro`, with `cargo install cargo-deb`. The file is in `target/debian`.
+- Install, upgrade and removal in a virtual machine, about five minutes: `python3 tools/package/check_package.py`. The first run takes about ten minutes more and 9 GB in `target/vm`. It needs `qemu-system-x86`, `genisoimage` and access to `/dev/kvm`.
 - Start at login and restart after a crash: `python3 tools/session/check_login.py`
 
 ## Rules
@@ -28,6 +32,6 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - A password or private copy is never written to disk or to a log, not even as a fingerprint.
 - Write to the database only inside immediate transactions, which `Store` sets up. Others fail when two programs write at once.
 - Never use a clipboard format's name as a file name.
-- Never run test programs against the real desktop. Use `Xvfb` or `tools/session`.
+- Never run test programs against the real desktop. Use `Xvfb`, `tools/session` or `tools/package`.
 - Record speed results in `docs/BENCHMARKS.md`, choices in `docs/DECISIONS.md` and feature status in `docs/TRACKER.md`.
 - Code comments: only for reasons the code cannot show, one line each, and never about its history.

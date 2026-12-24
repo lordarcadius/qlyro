@@ -107,6 +107,51 @@ pub fn save(shortcut: &Shortcut, keys: &str, program: &str) -> bool {
     saved
 }
 
+/// Removes Qlyro's shortcuts, and gives the notifications the keys back that it took and nobody else has.
+pub fn remove_all(taken: &[String]) {
+    if is_installed(MEDIA_KEYS) && is_installed(CUSTOM) {
+        let settings = gio::Settings::new(MEDIA_KEYS);
+        let paths = settings.strv(LIST);
+        let own: Vec<String> = std::iter::once(&OPEN)
+            .chain(&OTHERS)
+            .map(Shortcut::path)
+            .collect();
+        let others = paths.iter().map(|path| path.to_string());
+        set_or_reset(
+            &settings,
+            LIST,
+            others.filter(|path| !own.contains(path)).collect(),
+        );
+        for path in own {
+            let one = gio::Settings::with_path(CUSTOM, &path);
+            for key in ["name", "command", "binding"] {
+                one.reset(key);
+            }
+        }
+    }
+    if is_installed(SHELL_KEYS) {
+        let settings = gio::Settings::new(SHELL_KEYS);
+        let free = taken.iter().filter(|keys| owner(keys, &OPEN).is_none());
+        let mut keys: Vec<String> = free.cloned().collect();
+        keys.extend(
+            settings
+                .strv(NOTIFICATIONS)
+                .iter()
+                .map(|one| one.to_string()),
+        );
+        set_or_reset(&settings, NOTIFICATIONS, keys);
+    }
+    gio::Settings::sync();
+}
+
+fn set_or_reset(settings: &gio::Settings, key: &str, values: Vec<String>) {
+    if settings.default_value(key).and_then(|value| value.get()) == Some(values.clone()) {
+        settings.reset(key);
+    } else {
+        let _ = settings.set_strv(key, values);
+    }
+}
+
 /// Who else has these keys than `shortcut`.
 pub fn owner(keys: &str, shortcut: &Shortcut) -> Option<Owner> {
     let own = std::iter::once(&OPEN).chain(&OTHERS);

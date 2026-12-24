@@ -3,12 +3,15 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gtk::glib;
+use anyhow::Result;
 use gtk::prelude::*;
+use gtk::{gio, glib};
+use qlyro_core::{HISTORY_FILE, Store, data_path};
 
 use crate::app::App;
 use crate::keys::KeyPicker;
 use crate::parts::{ThemeChoice, label, row, switch_row};
+use crate::services::Services;
 use crate::shortcuts::{self, OPEN, OTHERS, Shortcut, key_names};
 
 const NAME: &str = "setup";
@@ -21,6 +24,26 @@ pub struct Setup {
     notify: gtk::Switch,
     theme: ThemeChoice,
     done: gtk::Button,
+}
+
+/// Takes back what the setup changed. The package runs this before its removal, without a display.
+pub fn undo() -> Result<()> {
+    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
+    let services = Services::new(bus);
+    glib::MainContext::default().block_on(services.start_at_login(false))?;
+    let history = data_path()?.join(HISTORY_FILE);
+    // Opening the history would create it.
+    if !history.exists() {
+        shortcuts::remove_all(&[]);
+        return Ok(());
+    }
+    let mut store = Store::open(&history)?;
+    let mut settings = store.settings()?;
+    shortcuts::remove_all(&settings.taken_keys);
+    settings.taken_keys.clear();
+    settings.setup_done = false;
+    store.save_settings(&settings)?;
+    Ok(())
 }
 
 pub fn open(app: &Rc<App>, gtk_app: &gtk::Application) {
@@ -158,7 +181,7 @@ impl Setup {
         }
         let program = crate::program();
         let save = |shortcut: &Shortcut| shortcuts::save(shortcut, &shortcut.keys(), &program);
-        if !self.open_keys.save() || !OTHERS.iter().all(save) {
+        if !self.open_keys.save(app) || !OTHERS.iter().all(save) {
             problems.push("The shortcuts could not be saved.");
         }
         if let Err(error) = app.services().start_at_login(self.login.is_active()).await {

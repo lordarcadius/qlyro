@@ -572,10 +572,33 @@ class Check(AppCheck):
             self.session.screenshot(os.path.realpath(os.path.join(folder, name)))
         self.report("the window follows the desktop's light and dark style", colours == [DARK, LIGHT])
 
+    def undo_setup(self):
+        """What the package runs before its removal."""
+        self.session.stop(self.app)
+        before = self.items()
+        self.session.run(self.build + "/qlyro", "undo-setup").wait()
+        own = f"['{KEY_FOLDER}custom0/']"
+        self.report("a removal takes only Qlyro's shortcuts",
+                    self.setting(MEDIA_KEYS, "custom-keybindings") == own and "Mine" in self.setting(
+                        f"{MEDIA_KEYS}.custom-keybinding:{KEY_FOLDER}custom0/", "name"))
+        self.report("GNOME's notifications get their keys back",
+                    self.setting("org.gnome.shell.keybindings", "toggle-message-tray") == "['<Super>v', '<Super>m']")
+        self.report("nothing starts at login after a removal", not self.session.enabled)
+        self.report("a removal keeps the history", self.items() == before and before[1])
+        self.start()
+        time.sleep(1.5)
+        self.press("enter")
+        self.report("a new installation shows the setup again",
+                    self.becomes(lambda: self.setting(MEDIA_KEYS, "custom-keybindings").count("qlyro-") == 5))
+        nobody = self.session.path("nobody")
+        self.session.run(self.build + "/qlyro", "undo-setup", env=self.session.env | {"XDG_DATA_HOME": nobody}).wait()
+        self.report("a removal without a history takes the shortcuts and creates none",
+                    self.setting(MEDIA_KEYS, "custom-keybindings") == own and not os.path.exists(nobody))
+
     def run(self):
         for part in (self.setup, self.history, self.tags, self.editing, self.settings, self.takes_effect, self.limits,
-                     self.shortcuts, self.ignored_apps, self.without_watcher, self.looks, self.transfer,
-                     self.no_complaints):
+                     self.shortcuts, self.ignored_apps, self.without_watcher, self.looks, self.undo_setup,
+                     self.transfer, self.no_complaints):
             part()
 
 

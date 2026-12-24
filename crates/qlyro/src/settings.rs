@@ -86,8 +86,9 @@ impl SettingsPage {
                 settings.clear_every_minutes = minutes;
             }),
         );
-        let save = |picker: &KeyPicker| {
-            if !picker.save() {
+        let weak = Rc::downgrade(app);
+        let save = move |picker: &KeyPicker| {
+            if !weak.upgrade().is_some_and(|app| picker.save(&app)) {
                 picker.say("The shortcut could not be saved.");
             }
         };
@@ -101,7 +102,9 @@ impl SettingsPage {
             clear,
             toggles: RefCell::default(),
             limits: RefCell::default(),
-            keys: shortcuts.map(|one| KeyPicker::new(one, save)).collect(),
+            keys: shortcuts
+                .map(|one| KeyPicker::new(one, save.clone()))
+                .collect(),
             ignored: gtk::Box::new(gtk::Orientation::Vertical, 0),
             unknown_apps: label(UNKNOWN_APPS, "note"),
             result: label("", "note"),

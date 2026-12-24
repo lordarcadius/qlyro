@@ -31,6 +31,18 @@ mod writer;
 pub const ID: &str = "app.qlyro";
 
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|word| word == "undo-setup")
+    {
+        return match setup::undo() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("qlyro: the setup is not undone: {error:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // GTK's other renderer sometimes shows no window at all. The first instance draws all windows.
     if std::env::var_os("GSK_RENDERER").is_none()
         && !is_running()

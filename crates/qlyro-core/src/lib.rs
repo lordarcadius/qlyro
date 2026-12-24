@@ -25,15 +25,20 @@ pub const SETTINGS_CHANGED: &str = "settings";
 
 /// The folder of the history. Creates it if needed, for this person only.
 pub fn data_folder() -> io::Result<PathBuf> {
-    let folder = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?
-        .join("qlyro");
+    let folder = data_path()?;
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&folder)?;
     Ok(folder)
+}
+
+/// The folder may not exist yet.
+pub fn data_path() -> io::Result<PathBuf> {
+    let folder = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+    Ok(folder.join("qlyro"))
 }

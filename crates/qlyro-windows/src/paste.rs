@@ -4,7 +4,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
-use x11rb::connection::Connection;
+use x11rb::connection::RequestConnection as _;
+use x11rb::protocol::xkb::{ConnectionExt as _, GetMapRequest, ID, KeySymMap, MapPart};
 use x11rb::protocol::xproto::{
     ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask, Keycode, Keysym,
 };
@@ -40,6 +41,8 @@ const TERMINALS: [&str; 20] = [
 const CTRL: Keysym = 0xffe3;
 const SHIFT: Keysym = 0xffe1;
 const V: Keysym = 0x76;
+/// X11 has no more.
+const MAX_LAYOUTS: usize = 4;
 const MAX_WAIT: Duration = Duration::from_secs(1);
 const LOOK_TIME: Duration = Duration::from_millis(5);
 
@@ -71,6 +74,8 @@ impl Windows {
             KeyButMask::CONTROL,
             KeyButMask::MOD1,
             KeyButMask::MOD4,
+            // AltGr
+            KeyButMask::MOD5,
         ];
         Ok(modifiers
             .into_iter()
@@ -93,15 +98,19 @@ impl Windows {
     }
 
     fn press(&self, keys: &[Keysym]) -> Result<()> {
-        let setup = self.x.setup();
-        let (first, count) = (setup.min_keycode, setup.max_keycode - setup.min_keycode + 1);
-        let keyboard = self.x.get_keyboard_mapping(first, count)?.reply()?;
-        let width = keyboard.keysyms_per_keycode.into();
-        let mask = self.x.query_pointer(self.root)?.reply()?.mask;
-        let layout = usize::from(u16::from(mask) >> 13 & 3);
+        let keyboard = u16::from(ID::USE_CORE_KBD);
+        self.x.xkb_use_extension(1, 0)?.reply()?;
+        let layout = u8::from(self.x.xkb_get_state(keyboard)?.reply()?.group);
+        let request = GetMapRequest {
+            device_spec: keyboard,
+            full: MapPart::KEY_SYMS,
+            ..Default::default()
+        };
+        let map = self.x.send_trait_request_with_reply(request)?.reply()?;
+        let symbols = map.map.syms_rtrn.unwrap_or_default();
         let codes: Option<Vec<Keycode>> = keys
             .iter()
-            .map(|key| Some(first + place_of(*key, &keyboard.keysyms, width, layout)? as u8))
+            .map(|key| Some(map.first_key_sym + place_of(*key, &symbols, layout.into())? as u8))
             .collect();
         let codes = codes.context("the keyboard has no key for the paste shortcut")?;
         let down = codes.iter().map(|code| (KEY_PRESS_EVENT, *code));
@@ -116,13 +125,16 @@ impl Windows {
     }
 }
 
-/// The place of the key that types `wanted`, first in the layout in use and then in any other.
-fn place_of(wanted: Keysym, symbols: &[Keysym], width: usize, layout: usize) -> Option<usize> {
-    let types = |column: usize| {
-        let mut keys = symbols.chunks(width);
-        keys.position(|key| key.get(column) == Some(&wanted))
+/// The place of the key that types `wanted` without Shift or AltGr, first in the layout in use and then in any other.
+fn place_of(wanted: Keysym, keys: &[KeySymMap], layout: usize) -> Option<usize> {
+    let types = |layout: usize| {
+        keys.iter().position(|key| {
+            let layouts = usize::from(key.group_info & 0xf);
+            // A key with fewer layouts than the keyboard repeats them.
+            layouts > 0 && key.syms.get(layout % layouts * usize::from(key.width)) == Some(&wanted)
+        })
     };
-    types(2 * layout).or_else(|| (0..width).find_map(types))
+    types(layout).or_else(|| (0..MAX_LAYOUTS).find_map(types))
 }
 
 #[cfg(test)]
@@ -131,14 +143,27 @@ mod tests {
 
     #[test]
     fn finds_the_key_in_the_layout_in_use() {
-        let (k, m, em) = (0x6b, 0x6d, 0x6cd);
-        // Three keys with two layouts. The second layout has `v` on the last key.
-        let symbols = [k, 0, m, 0, V, 0, k, 0, m, 0, V, 0];
-        assert_eq!(place_of(V, &symbols, 4, 0), Some(1));
-        assert_eq!(place_of(V, &symbols, 4, 1), Some(2));
-        // A layout without `v`, such as a Cyrillic one, leaves the key to the other layout.
-        let symbols = [k, 0, em, 0, V, 0, em, 0];
-        assert_eq!(place_of(V, &symbols, 4, 1), Some(1));
-        assert_eq!(place_of(CTRL, &symbols, 4, 0), None);
+        // Each layout has the key alone, with Shift, with AltGr, and with both.
+        let key = |layouts: &[[Keysym; 4]]| KeySymMap {
+            kt_index: [0; 4],
+            group_info: layouts.len() as u8,
+            width: 4,
+            syms: layouts.concat(),
+        };
+        let (k, m, em, big_v) = (0x6b, 0x6d, 0x6cd, 0x56);
+        let only = |symbol| [symbol, 0, 0, 0];
+        let keys = [
+            // It types `v` only with AltGr or Shift.
+            key(&[[m, V, V, V], [m, V, V, V], [m, V, V, V]]),
+            key(&[only(CTRL)]),
+            key(&[[V, big_v, 0, 0], only(em), only(k)]),
+            key(&[only(m), only(em), [V, big_v, 0, 0]]),
+        ];
+        assert_eq!(place_of(V, &keys, 0), Some(2));
+        assert_eq!(place_of(V, &keys, 2), Some(3));
+        // A layout without `v`, such as a Cyrillic one, leaves the key to another layout.
+        assert_eq!(place_of(V, &keys, 1), Some(2));
+        assert_eq!(place_of(CTRL, &keys, 2), Some(1));
+        assert_eq!(place_of(SHIFT, &keys, 0), None);
     }
 }

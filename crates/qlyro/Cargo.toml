@@ -1,5 +1,6 @@
 [package]
 name = "qlyro"
+description = "Keeps everything you copy, and finds it again"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -22,3 +23,22 @@ glib-build-tools = "0.22.8"
 
 [lints]
 workspace = true
+
+[package.metadata.deb]
+maintainer = "Qlyro <qlyro@localhost>"
+section = "utils"
+depends = "$auto, librsvg2-common"
+recommends = "gnome-shell-extension-appindicator, xwayland"
+extended-description = """\
+A clipboard manager for GNOME on X11 and Wayland. It saves texts, pictures, \
+links and files with their formatting, and finds them again from a popup, \
+the bar or its window, also after a typing mistake."""
+maintainer-scripts = "data/package"
+assets = [
+    ["target/release/qlyro", "usr/bin/", "755"],
+    ["target/release/qlyro-recorder", "usr/bin/", "755"],
+    ["data/share/applications/*", "usr/share/applications/", "644"],
+    ["data/share/icons/hicolor/scalable/apps/*", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["data/share/icons/hicolor/symbolic/apps/*", "usr/share/icons/hicolor/symbolic/apps/", "644"],
+    ["data/share/systemd/user/*", "usr/lib/systemd/user/", "644"],
+]

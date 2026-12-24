@@ -10,6 +10,9 @@ from session import wait_for
 NO_TIPS = """<?xml version="1.0"?><oor:items xmlns:oor="http://openoffice.org/2001/registry">
 <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay"><value>false</value></prop></item>
 </oor:items>"""
+# What to call it, the layouts to add, and how often to switch to the next one.
+LAYOUTS = (("a German layout", ["de"], 0), ("a layout without v", ["ru"], 0),
+           ("Dvorak as the third layout", ["us", "ru", "us+dvorak"], 2))
 WORDS = "pasted नमस्ते from Qlyro"
 
 
@@ -94,6 +97,33 @@ class Check(AppCheck):
         self.choose()
         self.report("nothing is pasted while the setting is off", self.text_becomes("x" + WORDS * 3))
         self.set(paste=1)
+        for times, (name, layouts, steps) in enumerate(LAYOUTS, 4):
+            self.press("ctrl+end")
+            self.place()
+            self.use_layouts(*layouts)
+            if steps:
+                self.session.hold("super")
+                self.press(*["space"] * steps)
+                self.session.release("super")
+            # The key of the usual shortcut is another one now.
+            self.start_command("open")
+            wait_for("the popup", self.is_open, 5)
+            self.press("down")
+            self.session.hold("altgr")
+            self.press("enter")
+            time.sleep(0.4)
+            self.session.release("altgr")
+            time.sleep(0.6)
+            self.use_layouts("us")
+            self.report(f"pastes with {name}, as soon as AltGr is up", self.text_becomes("x" + WORDS * times))
+
+    def use_layouts(self, *names):
+        """The first one gets active."""
+        self.session.set("org.gnome.desktop.input-sources", "sources", str([("xkb", name) for name in names]))
+        time.sleep(1.5)
+
+    def start_command(self, command):
+        self.session.run(self.build + "/qlyro", command).wait()
 
     def terminal(self):
         path = self.session.path("terminal.txt")
