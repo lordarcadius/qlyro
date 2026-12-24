@@ -7,19 +7,23 @@ use gtk::{gdk, glib};
 use qlyro_core::{Item, Kind};
 
 use crate::app::App;
+use crate::picture::Pictures;
 use crate::rows::{Look, copied_when};
 
 /// A longer text would make the window wait.
 const MAX_CHARS: usize = 100_000;
 /// Without a break, the window would lay out the whole text at once.
 const MAX_LINE: usize = 4_000;
-const MARGIN: i32 = 20;
+/// The room for a picture between the search field and the line about it.
+const PICTURE_WIDTH: u32 = 640;
+const PICTURE_HEIGHT: u32 = 370;
 
 pub struct Preview {
     pub widget: gtk::Box,
     pages: gtk::Stack,
     text: gtk::TextView,
     scroll: gtk::ScrolledWindow,
+    picture_page: gtk::Overlay,
     picture: gtk::Picture,
     problem: gtk::Label,
     info: gtk::Label,
@@ -46,17 +50,19 @@ impl Preview {
             .can_shrink(true)
             .halign(gtk::Align::Center)
             .valign(gtk::Align::Center)
-            .margin_top(MARGIN)
-            .margin_bottom(MARGIN)
-            .margin_start(MARGIN)
-            .margin_end(MARGIN)
             .build();
+        // A picture asks for more height than it needs, and an overlay ignores that.
+        let picture_page = gtk::Overlay::new();
+        picture_page.add_overlay(&picture);
         let problem = gtk::Label::new(None);
         let pages = gtk::Stack::builder().vexpand(true).build();
         pages.add_child(&scroll);
-        pages.add_child(&picture);
+        pages.add_child(&picture_page);
         pages.add_child(&problem);
-        let info = gtk::Label::builder().xalign(0.0).css_classes(["info"]).build();
+        let info = gtk::Label::builder()
+            .xalign(0.0)
+            .css_classes(["info"])
+            .build();
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
         widget.add_css_class("preview");
         widget.append(&pages);
@@ -66,6 +72,7 @@ impl Preview {
             pages,
             text,
             scroll,
+            picture_page,
             picture,
             problem,
             info,
@@ -84,7 +91,7 @@ impl Preview {
         let (id, kind) = (item.id, item.kind);
         let name = Look::of(item).name();
         if kind == Kind::Image {
-            self.pages.set_visible_child(&self.picture);
+            self.pages.set_visible_child(&self.picture_page);
             let dimensions = &item.text;
             self.info
                 .set_label(&format!("{name}, {dimensions}, {size}. {when}."));
@@ -92,20 +99,19 @@ impl Preview {
             self.pages.set_visible_child(&self.scroll);
             self.info.set_label("");
         }
-        let (width, height) = (self.widget.width(), self.widget.height());
         let app = app.clone();
         glib::spawn_future_local(async move {
             if kind == Kind::Image {
-                let room = |length: i32| (length - 2 * MARGIN).max(100) as u32;
-                let picture = app
-                    .pictures
-                    .run(move |pictures| pictures.fitted(id, room(width), room(height)))
-                    .await
-                    .flatten();
+                let fitted =
+                    move |all: &mut Pictures| all.fitted(id, PICTURE_WIDTH, PICTURE_HEIGHT);
+                let picture = app.pictures.run(fitted).await.flatten();
                 app.popup().preview().show_picture(id, picture);
                 return;
             }
-            let text = app.reader.run(move |reader| Ok(reader.store.text(id)?)).await;
+            let text = app
+                .reader
+                .run(move |reader| Ok(reader.store.text(id)?))
+                .await;
             let text = text.flatten().unwrap_or_default();
             let info = match kind {
                 Kind::Files => match text.lines().count() {
@@ -150,7 +156,8 @@ impl Preview {
             return;
         }
         if picture.is_none() {
-            self.problem.set_label("Qlyro cannot show this kind of picture.");
+            self.problem
+                .set_label("Qlyro cannot show this kind of picture.");
             self.pages.set_visible_child(&self.problem);
         }
         self.picture.set_paintable(picture.as_ref());

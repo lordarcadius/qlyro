@@ -21,6 +21,10 @@ SYSTEMD = """<node><interface name="org.freedesktop.systemd1.Manager">
 <method name="StartUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
 <method name="StopUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
 <method name="Subscribe"/>
+<method name="Reload"/>
+<method name="EnableUnitFiles"><arg type="as" direction="in"/><arg type="b" direction="in"/><arg type="b" direction="in"/><arg type="b" direction="out"/><arg type="a(sss)" direction="out"/></method>
+<method name="DisableUnitFiles"><arg type="as" direction="in"/><arg type="b" direction="in"/><arg type="a(sss)" direction="out"/></method>
+<method name="GetUnitFileState"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
 <signal name="JobRemoved"><arg type="u"/><arg type="o"/><arg type="s"/><arg type="s"/></signal>
 </interface></node>"""
 SETTINGS = [
@@ -61,6 +65,8 @@ class Session:
             "HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME")}
         for name in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
             os.mkdir(self.env[name], 0o700)
+        share = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../crates/qlyro/data/share")
+        self.env["XDG_DATA_DIRS"] = f"{share}:/usr/share/ubuntu:/usr/local/share:/usr/share"
         self.env |= {"XDG_SESSION_TYPE": kind, "XDG_CURRENT_DESKTOP": "ubuntu:GNOME",
                      "GDK_BACKEND": kind, "GSK_RENDERER": "cairo", "GVFS_DISABLE_FUSE": "1"}
         signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
@@ -83,8 +89,8 @@ class Session:
     def run(self, *command, **options):
         """Starts a program inside the session."""
         log = open(self.path(os.path.basename(command[0]) + ".log"), "ab")
-        program = subprocess.Popen(command, env=self.env, cwd=self.folder, start_new_session=True,
-                                   **({"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log} | options))
+        options = {"env": self.env, "stdin": subprocess.DEVNULL, "stdout": log, "stderr": log} | options
+        program = subprocess.Popen(command, cwd=self.folder, start_new_session=True, **options)
         self.programs.append(program)
         return program
 
@@ -124,6 +130,13 @@ class Session:
         for code, down in [(c, True) for c in codes] + [(c, False) for c in reversed(codes)]:
             self._key(code, down)
             time.sleep(0.008)
+
+    def hold(self, name):
+        self._key(KEYS[name], True)
+        time.sleep(0.008)
+
+    def release(self, name):
+        self._key(KEYS[name], False)
 
     def move(self, x, y):
         """Moves the mouse like a hand does, in steps from the top left corner."""
@@ -174,10 +187,22 @@ class Session:
         threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
 
     def _answer_as_systemd(self):
-        """GNOME Shell waits for systemd before it starts XWayland."""
+        """GNOME Shell waits for systemd before it starts XWayland. Qlyro starts its recorder and its login start with it."""
+        self.started, self.enabled = [], set()
+
         def answer(bus, _sender, path, interface, method, args, call):
-            if method == "Subscribe":
+            if method in ("Subscribe", "Reload"):
                 return call.return_value(None)
+            if method == "EnableUnitFiles":
+                self.enabled.update(args.unpack()[0])
+                return call.return_value(GLib.Variant("(ba(sss))", (True, [])))
+            if method == "DisableUnitFiles":
+                self.enabled.difference_update(args.unpack()[0])
+                return call.return_value(GLib.Variant("(a(sss))", ([],)))
+            if method == "GetUnitFileState":
+                state = "enabled" if args.unpack()[0] in self.enabled else "disabled"
+                return call.return_value(GLib.Variant("(s)", (state,)))
+            self.started.append(args.unpack()[0])
             job = "/org/freedesktop/systemd1/job/1"
             call.return_value(GLib.Variant("(o)", (job,)))
             done = GLib.Variant("(uoss)", (1, job, args.unpack()[0], "done"))
@@ -266,3 +291,6 @@ class Session:
         self._key = lambda code, down: notify("NotifyKeyboardKeycode", "(ub)", code, down)
         self._mouse = lambda dx, dy: notify("NotifyPointerMotionRelative", "(dd)", dx, dy)
         self._button = lambda code, down: notify("NotifyPointerButton", "(ib)", code, down)
+        # The first key only makes GNOME add a keyboard, so apps never see it.
+        self.keys("shift")
+        time.sleep(0.3)

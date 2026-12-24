@@ -32,6 +32,16 @@ pub struct Listing {
     pub more: bool,
 }
 
+/// What the bar menu and the notifications show.
+#[derive(Debug)]
+pub struct News {
+    pub settings: Settings,
+    pub current: Option<i64>,
+    pub newest: Option<Item>,
+    pub pinned: Vec<Item>,
+    pub recent: Vec<Item>,
+}
+
 #[derive(Debug)]
 pub enum Content {
     History {
@@ -55,11 +65,32 @@ impl Default for Content {
     }
 }
 
+impl Listing {
+    pub fn item(&self, id: i64) -> Option<&Item> {
+        let fits = |item: &&Item| item.id == id;
+        match &self.content {
+            Content::History { pinned, recent } => pinned.iter().chain(recent).find(fits),
+            Content::Results { hits, .. } => hits.iter().map(|hit| &hit.item).find(fits),
+            Content::BadPattern => None,
+        }
+    }
+}
+
 impl Reader {
     pub fn open(history: &Path) -> Result<Self> {
         Ok(Self {
             store: Store::open(history)?,
             search: Search::open(history)?,
+        })
+    }
+
+    pub fn news(&self, recent: usize) -> Result<News> {
+        Ok(News {
+            settings: self.store.settings()?,
+            current: self.store.current()?,
+            newest: self.store.recent(1)?.pop(),
+            pinned: self.store.pinned()?,
+            recent: self.store.unpinned(i64::MAX, recent)?,
         })
     }
 

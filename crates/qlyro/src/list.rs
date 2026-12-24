@@ -2,12 +2,16 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 
+use crate::app::App;
 use crate::rows::{Entry, Look, Row};
+
+/// How many rows fit without scrolling, with two headings.
+const ROWS_IN_VIEW: u32 = 9;
 
 /// What a click in the list asks for.
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +36,7 @@ pub enum Select {
 }
 
 type Handler = Rc<dyn Fn(Act)>;
+type Lines = Rc<RefCell<HashMap<gtk::ListItem, Rc<Line>>>>;
 
 pub struct List {
     pub widget: gtk::ScrolledWindow,
@@ -39,10 +44,19 @@ pub struct List {
     store: gio::ListStore,
     selection: gtk::SingleSelection,
     rows: RefCell<Vec<Row>>,
+    lines: Lines,
 }
 
 impl List {
-    pub fn new(act: Handler, thumbnail: Rc<dyn Fn(i64, &gtk::Image)>) -> Self {
+    pub fn new(app: Weak<App>) -> Self {
+        let act: Handler = {
+            let app = app.clone();
+            Rc::new(move |act| {
+                if let Some(app) = app.upgrade() {
+                    app.popup().act(act);
+                }
+            })
+        };
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let selection = gtk::SingleSelection::builder()
             .model(&store)
@@ -51,7 +65,7 @@ impl List {
             .build();
         let factory = gtk::SignalListItemFactory::new();
         let pointer = Rc::new(Cell::new((-1.0, -1.0)));
-        let lines: Rc<RefCell<HashMap<gtk::ListItem, Rc<Line>>>> = Rc::default();
+        let lines = Lines::default();
         factory.connect_setup(glib::clone!(
             #[strong]
             act,
@@ -79,11 +93,18 @@ impl List {
                 lines.borrow_mut().remove(item);
             }
         ));
-        factory.connect_bind(move |_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-            let line = lines.borrow().get(item).cloned();
-            line.expect("a row that was set up").bind(item, &*thumbnail);
-        });
+        factory.connect_bind(glib::clone!(
+            #[strong]
+            lines,
+            move |_, item| {
+                let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
+                let line = lines.borrow().get(item).cloned();
+                let picture = line.expect("a row that was set up").bind(item);
+                if let Some((app, id)) = app.upgrade().zip(picture) {
+                    app.load_thumbnail(id);
+                }
+            }
+        ));
         let view = gtk::ListView::builder()
             .model(&selection)
             .factory(&factory)
@@ -105,6 +126,16 @@ impl List {
             store,
             selection,
             rows: RefCell::default(),
+            lines,
+        }
+    }
+
+    pub fn show_thumbnail(&self, picture: i64, thumbnail: &gdk::Texture) {
+        for (item, line) in self.lines.borrow().iter() {
+            if id(item) == Some(picture) {
+                line.kind.set_paintable(Some(thumbnail));
+                line.kind.set_pixel_size(32);
+            }
         }
     }
 
@@ -140,7 +171,9 @@ impl List {
         self.selection.set_selected(at);
         if select != Select::Same {
             self.widget.vadjustment().set_value(0.0);
-            self.scroll_to(at);
+            if at > ROWS_IN_VIEW {
+                self.scroll_to(at);
+            }
         }
     }
 
@@ -247,6 +280,7 @@ impl Line {
         line.heading.append(&line.pin_mark);
 
         line.kind.set_overflow(gtk::Overflow::Hidden);
+        line.kind.set_valign(gtk::Align::Center);
         line.text.set_hexpand(true);
         line.text.set_xalign(0.0);
         line.text.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -326,10 +360,9 @@ impl Line {
         line
     }
 
-    fn bind(&self, item: &gtk::ListItem, thumbnail: &dyn Fn(i64, &gtk::Image)) {
-        let Some(row) = item.item().and_downcast::<glib::BoxedAnyObject>() else {
-            return;
-        };
+    /// Returns the id of a picture, which needs its thumbnail.
+    fn bind(&self, item: &gtk::ListItem) -> Option<i64> {
+        let row = item.item().and_downcast::<glib::BoxedAnyObject>()?;
         let row = row.borrow::<Row>();
         let is_item = row.id().is_some();
         self.heading.set_visible(!is_item);
@@ -339,12 +372,16 @@ impl Line {
             Row::Heading { text, pinned } => {
                 self.title.set_label(text);
                 self.pin_mark.set_visible(*pinned);
+                None
             }
-            Row::Item(entry) => self.bind_item(item, entry, thumbnail),
+            Row::Item(entry) => {
+                self.bind_item(item, entry);
+                (entry.look == Look::Picture).then_some(entry.id)
+            }
         }
     }
 
-    fn bind_item(&self, item: &gtk::ListItem, entry: &Entry, thumbnail: &dyn Fn(i64, &gtk::Image)) {
+    fn bind_item(&self, item: &gtk::ListItem, entry: &Entry) {
         set_class(&self.body, "block", entry.in_block);
         set_class(&self.body, "first", entry.first);
         set_class(&self.body, "last", entry.last);
@@ -353,9 +390,6 @@ impl Line {
             .set_icon_name(Some(&format!("qlyro-{}-symbolic", entry.look.style())));
         self.kind.set_pixel_size(18);
         self.kind.set_tooltip_text(Some(entry.look.name()));
-        if entry.look == Look::Picture {
-            thumbnail(entry.id, &self.kind);
-        }
         self.text.set_label(&entry.text);
         self.time.set_label(&entry.time);
         set_class(&self.time, "now", entry.now);
@@ -420,8 +454,8 @@ mod tests {
     #[test]
     fn replaces_only_the_rows_that_differ() {
         let old = [heading("a"), item(1), item(2), item(3)];
-        let cases: [(&[Row], (usize, usize, usize)); 6] = [
-            (&old, (4, 0, 0)),
+        let cases = [
+            (&old[..], (4, 0, 0)),
             (&[], (0, 4, 0)),
             (
                 &[heading("a"), item(9), item(1), item(2), item(3)],

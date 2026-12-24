@@ -32,6 +32,7 @@ pub enum Job {
     Picked {
         copied: i64,
         picked: Picked,
+        app: UnixStream,
     },
 }
 
@@ -108,7 +109,16 @@ fn run(
                 back.map(|back| back.map(Loaded::PutBack))
             }
             Ok(Job::Load { id, plain, app }) => load(&history, id, plain, app),
-            Ok(Job::Picked { copied, picked }) => history.picked(copied, picked).map(|()| None),
+            Ok(Job::Picked {
+                copied,
+                picked,
+                mut app,
+            }) => {
+                let saved = history.picked(copied, picked);
+                // The answer comes last, so that the app's next step starts from this item.
+                let _ = app.write_all(b"ok\n");
+                saved.map(|()| None)
+            }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
         };

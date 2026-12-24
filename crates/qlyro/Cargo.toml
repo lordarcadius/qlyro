@@ -13,6 +13,9 @@ image = { version = "0.25.10", default-features = false, features = ["bmp", "gif
 ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
 qlyro-core = { path = "../qlyro-core" }
 
+[dev-dependencies]
+tempfile = "3.27.0"
+
 [build-dependencies]
 glib-build-tools = "0.22.8"
 

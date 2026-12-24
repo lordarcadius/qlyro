@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use qlyro_core::{HISTORY_FILE, RECORDER_SOCKET, Store};
+use qlyro_core::{HISTORY_FILE, Item, RECORDER_SOCKET, Store};
 
 /// A large picture takes the recorder a moment to read.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -22,6 +22,17 @@ pub enum Copied {
     /// The item was deleted meanwhile.
     Gone,
     NoRecorder,
+}
+
+pub enum Step {
+    To {
+        item: Item,
+        /// Counted from the newest item.
+        place: i64,
+        count: i64,
+    },
+    End,
+    Failed(Copied),
 }
 
 impl Writer {
@@ -44,6 +55,21 @@ impl Writer {
             "ok" => Ok(Copied::Yes),
             "gone" => Ok(Copied::Gone),
             other => bail!("the recorder answered {other:?}"),
+        }
+    }
+
+    /// Copies the item next to the one on the clipboard.
+    pub fn step(&self, older: bool) -> Result<Step> {
+        let current = self.store.current()?;
+        let Some(item) = self.store.neighbour(current, older)? else {
+            return Ok(Step::End);
+        };
+        match self.copy(item.id, false)? {
+            Copied::Yes => {
+                let (place, count) = self.store.position(item.copied)?;
+                Ok(Step::To { item, place, count })
+            }
+            failed => Ok(Step::Failed(failed)),
         }
     }
 }

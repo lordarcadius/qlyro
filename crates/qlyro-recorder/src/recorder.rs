@@ -219,12 +219,15 @@ impl Recorder {
                     mut app,
                 } => {
                     self.make_way()?;
-                    let taken = self.take_clipboard(formats, x11rb::CURRENT_TIME)?;
-                    if taken {
-                        let copied = self.newest;
-                        self.saver.send(Job::Picked { copied, picked })?;
+                    if self.take_clipboard(formats, x11rb::CURRENT_TIME)? {
+                        self.saver.send(Job::Picked {
+                            copied: self.newest,
+                            picked,
+                            app,
+                        })?;
+                    } else {
+                        let _ = app.write_all(b"no\n");
                     }
-                    let _ = app.write_all(if taken { b"ok\n" } else { b"no\n" });
                 }
             }
         }

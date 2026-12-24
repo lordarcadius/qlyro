@@ -3,7 +3,8 @@ window.popup {
     background: transparent;
 }
 .panel, .panel text, .panel button, .panel label, .panel image, .panel listview, .panel listview > row,
-.panel scrolledwindow, .panel textview, .panel textview text {
+.panel scrolledwindow, .panel textview, .panel textview text, .setup button, .setup label, .setup switch,
+.setup switch > slider, .setup switch > image {
     all: unset;
 }
 .panel {
@@ -163,6 +164,181 @@ row:selected .item {
     color: @q_ink;
     font-weight: 500;
 }
-.footer button.private:checked {
+.footer button.clear {
+    padding: 0 12px;
+    font-weight: 500;
+}
+.footer button:hover, .search button:hover:not(:checked):not(.private), .item button:hover {
+    color: @q_ink;
+}
+.footer button.private:checked, .footer button.private:checked:hover {
     color: @q_accent;
+}
+
+.preview textview {
+    padding: 19px 26px;
+    font-size: 16px;
+}
+.preview .info {
+    padding: 10px 20px;
+    border-top: 1px solid @q_line;
+    color: @q_dim;
+    font-size: 13px;
+}
+.preview picture {
+    border-radius: 8px;
+}
+
+.message {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 22px;
+    background: @q_toast;
+    color: @q_toast_ink;
+    font-size: 14px;
+    box-shadow: 0 4px 14px rgba(8, 14, 18, 0.35);
+}
+.message button {
+    min-height: 36px;
+    margin: 0 -12px 0 4px;
+    padding: 0 14px;
+    border-radius: 18px;
+    color: @q_toast_accent;
+    font-weight: 600;
+}
+
+.veil {
+    background: @q_veil;
+}
+.question {
+    min-width: 324px;
+    padding: 24px;
+    border-radius: 16px;
+    background: @q_panel;
+    box-shadow: 0 0 0 1px @q_line, 0 10px 28px rgba(8, 14, 18, 0.4);
+}
+.question .title {
+    font-size: 18px;
+    font-weight: 600;
+}
+.question .detail {
+    color: @q_dim;
+}
+.question .buttons {
+    padding-top: 14px;
+}
+.question button {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 12px;
+    background: @q_block;
+    font-weight: 500;
+}
+.question button.danger {
+    background: #B3261E;
+    color: #FFFFFF;
+}
+.question button:focus {
+    box-shadow: 0 0 0 2px @q_panel, 0 0 0 4px @q_accent;
+}
+
+window.window {
+    background: @q_panel;
+    color: @q_ink;
+}
+.setup {
+    padding: 24px 36px 28px;
+    font-size: 15px;
+}
+.setup > .title {
+    padding: 14px 0 4px;
+    font-size: 24px;
+    font-weight: 600;
+}
+.setup > .detail {
+    padding-bottom: 10px;
+}
+.setup .detail, .setup .note {
+    color: @q_dim;
+}
+.setup .note {
+    font-size: 13px;
+}
+.setup > .row {
+    min-height: 58px;
+    padding: 6px 0;
+    border-bottom: 1px solid @q_line;
+}
+.setup button {
+    border-radius: 12px;
+    font-weight: 500;
+}
+.setup button.keys {
+    min-height: 42px;
+    padding: 0 14px;
+    background: @q_block;
+}
+.setup button:focus-visible, .setup switch:focus-visible {
+    box-shadow: 0 0 0 2px @q_panel, 0 0 0 4px @q_accent;
+}
+.setup switch {
+    min-width: 48px;
+    min-height: 28px;
+    border-radius: 14px;
+    background: @q_track;
+}
+.setup switch:checked {
+    background: @q_accent;
+}
+.setup switch > slider {
+    min-width: 22px;
+    min-height: 22px;
+    margin: 3px;
+    border-radius: 11px;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.setup switch > image {
+    color: transparent;
+}
+.setup .choice {
+    padding: 3px;
+    border-radius: 13px;
+    background: @q_block;
+}
+.setup .choice button {
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 10px;
+    color: @q_dim;
+    font-size: 14px;
+}
+.setup .choice button:checked {
+    background: @q_pick;
+    color: @q_ink;
+}
+.setup .others {
+    padding: 10px 0 14px;
+}
+.setup .others > box {
+    min-height: 36px;
+}
+.setup .cap {
+    padding: 3px 8px;
+    border-radius: 7px;
+    background: @q_block;
+    font-size: 13px;
+    font-weight: 500;
+}
+.setup button.done {
+    min-height: 46px;
+    margin-top: 14px;
+    border-radius: 14px;
+    background: @q_accent;
+    color: @q_panel;
+    font-size: 16px;
+    font-weight: 600;
+}
+.setup button.done:disabled {
+    background: @q_track;
 }

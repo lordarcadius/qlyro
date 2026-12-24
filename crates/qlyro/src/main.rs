@@ -5,15 +5,23 @@ use gtk::gio;
 use gtk::prelude::*;
 
 mod app;
+mod bar;
 mod list;
+mod notify;
+mod picture;
 mod popup;
+mod preview;
 mod reader;
 mod rows;
+mod services;
+mod setup;
+mod shortcuts;
+mod theme;
 mod worker;
 mod writer;
 
 /// GTK also finds the app's icons by this name.
-const ID: &str = "app.qlyro";
+pub const ID: &str = "app.qlyro";
 
 fn main() -> ExitCode {
     // GTK's other renderer sometimes shows no window at all. The first instance draws all windows.
@@ -34,6 +42,15 @@ fn main() -> ExitCode {
         .build();
     app::set_up(&gtk_app);
     ExitCode::from(gtk_app.run().get())
+}
+
+/// The path for the shortcuts, which do not know where the app is.
+fn program() -> String {
+    let installed = "/usr/bin/qlyro";
+    match std::env::current_exe() {
+        Ok(path) if path != std::path::Path::new(installed) => path.to_string_lossy().into(),
+        _ => installed.into(),
+    }
 }
 
 fn is_running() -> bool {

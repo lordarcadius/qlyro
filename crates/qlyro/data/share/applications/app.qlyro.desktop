@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Qlyro
+Comment=Find and use everything you copied
+Exec=qlyro open
+Icon=app.qlyro
+Categories=Utility;GTK;
+Keywords=clipboard;copy;paste;history;
+StartupNotify=false
+Actions=settings;
+
+[Desktop Action settings]
+Name=Settings
+Exec=qlyro settings
