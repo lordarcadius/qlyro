@@ -118,6 +118,7 @@ fn main() {
         ("exact, none", "zzqqxx", plain),
         ("two letters, none", "zq", plain),
         ("all words", "manager remember", plain),
+        ("common and short, none", "ing zq", plain),
         ("near, one word", "clipbaord", plain),
         ("near, two words", "invioce bengalru", plain),
         ("near, common", "exampel", plain),

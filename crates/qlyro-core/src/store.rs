@@ -624,6 +624,23 @@ mod tests {
     }
 
     #[test]
+    fn trimming_keeps_a_picture_whose_text_is_only_spaces() {
+        let (_dir, mut store) = store();
+        let settings = Settings {
+            trim: true,
+            ..Settings::default()
+        };
+        store.save_settings(&settings).unwrap();
+        let picture = format("image/png", "picture");
+        let clip = Clip::new(vec![format(TEXT, " \n"), picture.clone()]).unwrap();
+        store.save(clip, 1).unwrap();
+        assert_eq!(store.recent(1).unwrap()[0].kind, Kind::Image);
+        assert_eq!(store.formats(1).unwrap(), Some(vec![picture]));
+        let html = Clip::new(vec![format(TEXT, " "), format("text/html", "<b> </b>")]).unwrap();
+        assert_eq!(store.save(html, 2).unwrap(), None);
+    }
+
+    #[test]
     fn clears_on_the_timer() {
         let (_dir, mut store) = store();
         store.save(text("old"), 1).unwrap();

@@ -100,7 +100,7 @@ impl Search {
                 .multi_line(true)
                 .build()?;
             self.scan(
-                |text| {
+                |_, text| {
                     if pattern.is_match(text) {
                         Match::Whole
                     } else {
@@ -111,7 +111,7 @@ impl Search {
             )?;
         } else if options.case_sensitive {
             self.scan(
-                |text| {
+                |_, text| {
                     let text = std::str::from_utf8(text).unwrap_or_default();
                     if text.contains(query) {
                         Match::Whole
@@ -124,7 +124,7 @@ impl Search {
                 &mut hits,
             )?;
         } else {
-            self.lookup(&quote(query), false, |_| true, &mut hits)?;
+            self.lookup(&quote(query), false, &mut hits)?;
             if parts.len() > 1 && !hits.full() {
                 self.find_all_words(&parts, &mut hits)?;
             }
@@ -137,7 +137,7 @@ impl Search {
     }
 
     /// Reads every item, newest first, until enough of them hold the whole search text.
-    fn scan(&self, matches: impl Fn(&[u8]) -> Match, hits: &mut Hits) -> Result<()> {
+    fn scan(&self, matches: impl Fn(i64, &[u8]) -> Match, hits: &mut Hits) -> Result<()> {
         let mut query = self
             .db
             .prepare_cached("SELECT copied, text FROM items ORDER BY copied DESC")?;
@@ -145,7 +145,7 @@ impl Search {
         let mut with_all_words = Vec::new();
         while !hits.full() {
             let Some(row) = rows.next()? else { break };
-            match matches(row.get_ref(1)?.as_bytes().unwrap_or_default()) {
+            match matches(row.get(0)?, row.get_ref(1)?.as_bytes().unwrap_or_default()) {
                 Match::Whole => hits.add(self.item(row.get(0)?)?, false),
                 Match::Words if with_all_words.len() < hits.limit => {
                     // Read now, because the item can be gone once the scan ends.
@@ -162,22 +162,14 @@ impl Search {
         Ok(())
     }
 
-    fn lookup(
-        &self,
-        expression: &str,
-        near: bool,
-        keep: impl Fn(&str) -> bool,
-        hits: &mut Hits,
-    ) -> Result<()> {
+    fn lookup(&self, expression: &str, near: bool, hits: &mut Hits) -> Result<()> {
         let mut query = self.db.prepare_cached(
-            "SELECT rowid, text FROM item_text WHERE item_text MATCH ?1 ORDER BY rowid DESC",
+            "SELECT rowid FROM item_text WHERE item_text MATCH ?1 ORDER BY rowid DESC",
         )?;
         let mut rows = query.query([expression])?;
         while !hits.full() {
             let Some(row) = rows.next()? else { break };
-            if keep(row.get_ref(1)?.as_str().unwrap_or_default()) {
-                hits.add(self.item(row.get(0)?)?, near);
-            }
+            hits.add(self.item(row.get(0)?)?, near);
         }
         Ok(())
     }
@@ -200,14 +192,30 @@ impl Search {
             .map(|p| quote(p))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let short: Vec<String> = short.iter().map(|part| part.to_lowercase()).collect();
-        let has_short = |text: &str| {
-            short.is_empty() || {
-                let text = text.to_lowercase();
-                short.iter().all(|part| text.contains(part))
-            }
-        };
-        self.lookup(&expression, false, has_short, hits)
+        if short.is_empty() {
+            return self.lookup(&expression, false, hits);
+        }
+        let with_long: Vec<i64> = self
+            .db
+            .prepare_cached("SELECT rowid FROM item_text WHERE item_text MATCH ?1 ORDER BY rowid")?
+            .query_map([&expression], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let short = short
+            .iter()
+            .map(|part| ignoring_case(&regex::escape(part)).build())
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        self.scan(
+            |copied, text| {
+                if short.iter().all(|part| part.is_match(text))
+                    && with_long.binary_search(&copied).is_ok()
+                {
+                    Match::Whole
+                } else {
+                    Match::None
+                }
+            },
+            hits,
+        )
     }
 
     fn find_near_words(&self, query: &str, hits: &mut Hits) -> Result<()> {
@@ -232,7 +240,7 @@ impl Search {
         if !any_mistyped {
             return Ok(());
         }
-        self.lookup(&groups.join(" AND "), true, |_| true, hits)
+        self.lookup(&groups.join(" AND "), true, hits)
     }
 
     fn refresh_words(&mut self) -> Result<()> {
@@ -292,6 +300,12 @@ impl Hits {
             self.list.push(Hit { item, near });
         }
     }
+}
+
+fn ignoring_case(pattern: &str) -> RegexBuilder {
+    let mut builder = RegexBuilder::new(pattern);
+    builder.case_insensitive(true);
+    builder
 }
 
 fn quote(text: &str) -> String {
@@ -518,7 +532,7 @@ mod tests {
         let history = std::cell::RefCell::new(History::new(&["Car Red"]));
         let search = history.borrow().search();
         let mut hits = Hits::new(50);
-        let copy_again = |_: &[u8]| {
+        let copy_again = |_: i64, _: &[u8]| {
             history.borrow_mut().copy("Car Red");
             Match::Words
         };

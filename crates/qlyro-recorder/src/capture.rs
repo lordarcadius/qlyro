@@ -207,6 +207,8 @@ impl Capture {
             eprintln!("skipped a copy larger than {} bytes", self.max_bytes);
             self.waiting.clear();
             self.too_large = true;
+        } else {
+            self.cut_short = true;
         }
         self.leave_transfer(x)?;
         self.ask_next(x)

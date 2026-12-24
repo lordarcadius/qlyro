@@ -157,6 +157,28 @@ fn skips_a_copy_over_the_size_limit() {
 }
 
 #[test]
+fn a_format_over_the_size_limit_does_not_cost_the_item_its_saved_one() {
+    let session = Session::recording();
+    session.change_settings(|settings| settings.max_copy_mb = 1);
+    let app = session.app();
+    app.copy(Copy::of(&[
+        ("UTF8_STRING", b"cell"),
+        ("text/html", b"<b>cell</b>"),
+    ]));
+    let before = session.wait_for_items(1);
+    let huge = vec![b'x'; 1_500_000];
+    app.copy(Copy::of(&[("UTF8_STRING", b"cell"), ("text/html", &huge)]));
+    wait_until("the second copy", || {
+        session.items()[0].copied > before[0].copied
+    });
+    let formats = session.formats(&session.items()[0]);
+    assert_eq!(
+        formats,
+        [format(TEXT, b"cell"), format("text/html", b"<b>cell</b>")]
+    );
+}
+
+#[test]
 fn saves_the_next_copy_after_one_over_the_size_limit() {
     let session = Session::recording();
     session.change_settings(|s| s.max_copy_mb = 1);

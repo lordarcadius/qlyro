@@ -87,14 +87,20 @@ impl Clip {
         hasher.finalize().into()
     }
 
-    /// Removes the spaces around the plain text. Returns `None` when nothing is left.
+    /// Removes the spaces around the plain text. Returns `None` when only spaces were copied.
     pub(crate) fn trimmed(mut self) -> Option<Self> {
         for format in self.formats.iter_mut().filter(|f| f.name == TEXT) {
             if let Ok(text) = std::str::from_utf8(&format.data) {
                 format.data = text.trim().as_bytes().to_vec();
             }
         }
-        (!self.main().is_empty()).then_some(self)
+        if !self.main().is_empty() {
+            return Some(self);
+        }
+        self.formats.retain(|f| !f.data.is_empty());
+        let cut_short = self.cut_short;
+        let rest = Self::new(self.formats).filter(|clip| clip.kind != Kind::Text)?;
+        Some(Self { cut_short, ..rest })
     }
 
     pub(crate) fn searchable_text(&self) -> String {
