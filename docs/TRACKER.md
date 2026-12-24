@@ -14,7 +14,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
     - Searching inside a tag with 50,000 items takes 17 to 34 ms, over the target of 16 ms.
 - Stage 4: done on X11, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
   - Open, for Vipul to decide: how to paste on Wayland. See `DECISIONS.md`.
-- Stage 5: testing. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland. The Kronos check is next.
+- Stage 5: done as far as it goes without this PC. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
   - Open, for Vipul to do: install it on this PC, log in once with Wayland, and use it daily.
 
 ## Stage 1 features

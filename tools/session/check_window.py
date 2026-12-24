@@ -590,10 +590,21 @@ class Check(AppCheck):
         self.press("enter")
         self.report("a new installation shows the setup again",
                     self.becomes(lambda: self.setting(MEDIA_KEYS, "custom-keybindings").count("qlyro-") == 5))
+        shortcuts = self.setting(MEDIA_KEYS, "custom-keybindings")
         nobody = self.session.path("nobody")
-        self.session.run(self.build + "/qlyro", "undo-setup", env=self.session.env | {"XDG_DATA_HOME": nobody}).wait()
+        undo = lambda: self.session.run(self.build + "/qlyro", "undo-setup",
+                                        env=self.session.env | {"XDG_DATA_HOME": nobody}).wait()
+        undo()
         self.report("a removal without a history takes the shortcuts and creates none",
                     self.setting(MEDIA_KEYS, "custom-keybindings") == own and not os.path.exists(nobody))
+        self.session.set(MEDIA_KEYS, "custom-keybindings", shortcuts)
+        self.session.enabled.update(("qlyro.service", "qlyro-recorder.service"))
+        os.makedirs(nobody + "/qlyro")
+        with open(nobody + "/qlyro/history.db", "w") as file:
+            file.write("damaged " * 1000)
+        failed = undo()
+        self.report("a damaged history does not stop a removal", failed and not self.session.enabled
+                    and self.setting(MEDIA_KEYS, "custom-keybindings") == own)
 
     def run(self):
         for part in (self.setup, self.history, self.tags, self.editing, self.settings, self.takes_effect, self.limits,
