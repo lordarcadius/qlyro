@@ -2,6 +2,33 @@
 
 Speed and memory after each stage, on the same PC.
 
+## Stage 2 (bar icon and popup)
+Popup with 100,000 items, release build, 20 opens with the real shortcut, from the press of `V` to the first drawn frame. Target: 50 ms. Run `check_popup.py` with the path of a filled history to repeat it.
+
+| Session | Typical | Slowest after the first | First |
+|---|---|---|---|
+| X11 | 39 ms | 46 ms | 79 ms |
+| Wayland | 31 ms | 33 ms | 45 ms |
+
+- The first open after each start of the app: 46 to 51 ms on X11 and 44 to 48 ms on Wayland. Only the very first shortcut of a session takes longer on X11, 78 to 80 ms, also when the app is started again.
+- App memory without its share of common libraries (PSS): 50 MB on X11 and 36 MB on Wayland after the start. After an open and a search it is 84 MB and 72 MB, of which about 30 MB is the history file, which the system can take back. With all shared libraries counted (RSS) it is 151 MB and 103 MB.
+- Recorder memory: 4 MB (PSS).
+
+Storage and search, same benchmark as stage 1:
+
+| Search | Typical | Slowest |
+|---|---|---|
+| Exact, no result | 5.3 ms | 5.5 ms |
+| Two letters, no result | 13.8 ms | 16.7 ms |
+| A common word and a short one, no result | 12.8 ms | 13.1 ms |
+| One mistyped word | 0.9 ms | 1.1 ms |
+| Two mistyped words | 2.5 ms | 2.8 ms |
+| Case-sensitive, no result | 14.7 ms | 15.3 ms |
+| Regex, rare | 15.8 ms | 16.3 ms |
+
+- If the short word is in some item but never together with the common word, about 4 ms are added.
+- First page of the list: 0.2 ms. Clear all: 38 ms. Undo: 15 to 23 ms. Deleting 100,000 items for good: 1.1 s, on a thread that nothing waits for.
+
 ## Stage 0 (test scripts, not the real app)
 - Popup, CPU renderer, 260 opens: first frame 14 to 41 ms. Target: 50 ms.
 - Popup keyboard focus, 130 opens with a new window each time: 25 to 53 ms.

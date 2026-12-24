@@ -9,19 +9,13 @@ mod requests;
 mod saver;
 mod x;
 
-use std::fs::{self, DirBuilder, File};
-use std::os::unix::fs::DirBuilderExt;
+use std::fs::{self, File};
 
 use anyhow::{Context, Result, bail};
 use qlyro_core::{HISTORY_FILE, Store, data_folder};
 
 fn main() -> Result<()> {
-    let folder = data_folder().context("no home folder")?;
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&folder)
-        .with_context(|| format!("cannot create {}", folder.display()))?;
+    let folder = data_folder().context("no folder for the history")?;
     let lock = File::create(folder.join("recorder.lock"))?;
     if lock.try_lock().is_err() {
         bail!("the recorder is already running");

@@ -2,6 +2,23 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-24: Stage 2, bar icon and popup
+- **Only the recorder puts items on the clipboard.** The app asks it over a socket. A Wayland app can write to the clipboard only while its window has the focus, and the popup closes at that moment.
+- **Copying an old item leaves it at its place in the list.** Clipboard Indicator does the same by default. The item on the clipboard is marked "now".
+- **Pinned items do not count for the limits,** and no kind of clear removes them.
+- **Removing is undoable for 10 seconds.** Removed items are hidden at once and deleted for good after that, or at the next start, so a crash never brings them back.
+- **The popup closes 300 ms after it loses the focus, not at once.** On X11 any global shortcut takes the focus for as long as its keys are down.
+- **A held shortcut counts once.** GNOME runs a custom shortcut again and again while its keys are held, which opened and closed the popup up to 17 times. So a second press within 0.8 seconds takes effect 0.1 seconds later.
+- **The popup is laid out ahead of its first open.** Without that, the first open after login took about 68 ms.
+- **The app starts itself again with the CPU renderer.** It is set in the environment, which GTK reads before the app can change it.
+- **Shortcuts are GNOME custom shortcuts.** Setup adds them next to the person's own and takes `Super V` from GNOME's notifications, which stay on `Super M`. Nothing changes before setup is finished.
+- **The default keys are the ones of Clipboard Indicator,** apart from `Super V` for the popup. If that extension is on, setup says that both would react.
+- **Pictures wait their turn on their own thread,** so a large one delays neither the list nor the search.
+- **A text preview shows the first 100,000 characters,** and breaks lines after 4,000. Longer ones made the window wait.
+- **Known limits:**
+  - Words of three letters must be typed right: `txt` does not find `text`. Allowing a mistake in them would match far too much.
+  - On Wayland the popup gets the keyboard about 20 ms after it appears. A key pressed before that is lost.
+
 ## 2026-12-23: Stage 1, recording and search
 - **The clipboard thread never touches the disk.** Reading settings there stalled it for up to 70 ms while the disk was busy, and copies made 20 ms apart were lost. A second thread does all disk work.
 - **Ask for `UTF8_STRING` before `text/plain`.** GTK 3 apps such as gedit change line endings to Windows style in `text/plain`.

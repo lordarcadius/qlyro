@@ -1,5 +1,8 @@
 //! Storage, search, limits and privacy settings for Qlyro. It has no UI and no clipboard code.
 
+use std::fs::DirBuilder;
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 
 mod clip;
@@ -16,11 +19,17 @@ pub const HISTORY_FILE: &str = "history.db";
 /// Takes one line, `copy ID` or `copy-plain ID`, and answers `ok` once the item is on the clipboard.
 pub const RECORDER_SOCKET: &str = "recorder.sock";
 
-/// The folder of the history, or `None` without a home folder.
-pub fn data_folder() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME")
+/// The folder of the history. Creates it if needed, for this person only.
+pub fn data_folder() -> io::Result<PathBuf> {
+    let folder = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")))
-        .map(|base| base.join("qlyro"))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?
+        .join("qlyro");
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&folder)?;
+    Ok(folder)
 }

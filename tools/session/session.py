@@ -173,11 +173,14 @@ class Session:
         return self._call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
                           GLib.Variant("(s)", (name,))).unpack()[0]
 
-    def _start_bus(self):
-        address = f"unix:path={self.path('bus')}"
+    def _run_bus(self, address):
         self.run("dbus-daemon", "--session", "--nofork", f"--address={address}")
         wait_for("the message bus", lambda: os.path.exists(self.path("bus")))
+
+    def _start_bus(self):
+        address = f"unix:path={self.path('bus')}"
         self.env["DBUS_SESSION_BUS_ADDRESS"] = address
+        self._run_bus(address)
         for schema, key, value in SETTINGS:
             self.set(schema, key, value)
         flags = Gio.DBusConnectionFlags

@@ -6,7 +6,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 - Stage 0, proof: done on X11 and Wayland, in hidden sessions. Real Wayland login check: before release.
 - Stage 1: done on X11 and Wayland, in hidden sessions. The Kronos check passed.
-- Stage 2: to do.
+- Stage 2: built and passing on X11 and Wayland, in hidden sessions. The Kronos check is next.
 - Stage 3: to do.
 - Stage 4: to do.
 - Stage 5: to do.
@@ -27,28 +27,23 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 "Real apps" means `tools/session/check_recorder.py`, run on both sessions with gedit, Chrome, LibreOffice Calc and a GTK 4 app. The recorder is the same program on both. Storage and search do not depend on the session.
 
-### Small issues left from the last Kronos check
-None of them blocked stage 1. Found by reading the code, not reproduced yet.
-
-- `capture.rs`: when an extra format is over the size limit, copying the same content again can replace the item's full formats with fewer.
-- `clip.rs`: with trim on (off by default), a copy whose text is only spaces is dropped even if it also holds a picture.
-- `search.rs`: a common word together with a short word that matches nothing may take longer than 16 ms. The benchmark does not cover it.
-
 ## Stage 2 features
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 11 | Bar menu with recent items, click to copy | to do | | | |
-| 12 | Centred popup with search | to do | | | |
-| 13 | Shortcuts: open, next, previous, clear, private mode | to do | | | |
-| 14 | Pin | to do | | | |
-| 15 | Delete and clear, with confirm and undo | to do | | | |
-| 16 | Image and text preview | to do | | | |
-| 17 | Copy as plain text | to do | | | |
-| 18 | Full keyboard control | to do | | | |
-| 19 | Light and dark themes | to do | | | |
-| 20 | Optional notifications | to do | | | |
-| 21 | First-run setup and start at login | to do | | | |
+| 11 | Bar menu with recent items, click to copy | testing | pass | pass | `the bar menu opens the popup`, `a click in the bar menu copies an item` |
+| 12 | Centred popup with search | testing | pass | pass | `the popup takes typing at once`, `a mistyped search finds the item`, `a click outside closes the popup`, speed run |
+| 13 | Shortcuts: open, next, previous, clear, private mode | testing | pass | pass | the shortcut checks, `setup adds five shortcuts and keeps the person's own`, `holding the shortcut opens the popup once` |
+| 14 | Pin | testing | pass | pass | `Ctrl P pins an item`, `a pinned item outlives the limit`, `clear leaves the pinned items`, pin tests in `store.rs` |
+| 15 | Delete and clear, with confirm and undo | testing | pass | pass | `Ctrl Z brings it back`, `clear asks first`, `Undo in the notification brings all back`, `a removed item does not come back after a crash` |
+| 16 | Image and text preview | testing | pass | pass | `Space shows a picture large, and the panel keeps its size`, `a preview of 107 MB of text does not block the popup` |
+| 17 | Copy as plain text | testing | pass | pass | `Shift Enter copies only the plain text` |
+| 18 | Full keyboard control | testing | pass | pass | every check except the ones with a click uses only keys |
+| 19 | Light and dark themes | testing | pass | pass | `the popup follows the desktop's light and dark style`, `a chosen theme wins` |
+| 20 | Optional notifications | testing | pass | pass | `a notification for each copy, only when chosen`, `a password is in no notification and no log` |
+| 21 | First-run setup and start at login | testing | pass | pass | `nothing changes before setup is finished`, `both programs start at login`, `check_login.py` with a real systemd |
+
+The names are the checks of `tools/session/check_popup.py`, which uses the app with keys and mouse on both sessions. `check_login.py` runs on X11 only, because systemd does the same on both.
 
 ## Stage 3 features
 

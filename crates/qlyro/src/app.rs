@@ -3,7 +3,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use gtk::prelude::*;
@@ -27,6 +27,9 @@ use crate::writer::{Copied, Step, Writer};
 const GATHER_MS: i32 = 30;
 const UNDO_TIME: Duration = Duration::from_secs(10);
 const MESSAGE_TIME: Duration = Duration::from_secs(4);
+const REPEAT_TIME: Duration = Duration::from_millis(100);
+/// Longer than the usual 500 ms that a key is held before it repeats.
+const FIRST_REPEAT_TIME: Duration = Duration::from_millis(800);
 const MAX_THUMBNAILS: usize = 500;
 
 pub struct App {
@@ -48,6 +51,8 @@ pub struct App {
     /// When the newest item was copied. It starts high, because old copies are no news.
     newest: Cell<Option<i64>>,
     removed: RefCell<Removed>,
+    /// The last shortcut that switches something, and when it came.
+    pressed: Cell<Option<(&'static str, Instant)>>,
 }
 
 /// What the person can still undo.
@@ -81,7 +86,7 @@ pub fn set_up(gtk_app: &gtk::Application) {
 
 impl App {
     fn start(gtk_app: &gtk::Application) -> Result<Rc<Self>> {
-        let folder = data_folder().context("no home folder")?;
+        let folder = data_folder().context("no folder for the history")?;
         let history = folder.join(HISTORY_FILE);
         let (for_reader, for_pictures) = (history.clone(), history);
         let for_writer = folder.clone();
@@ -103,6 +108,7 @@ impl App {
             version: Cell::new(0),
             newest: Cell::new(Some(i64::MAX)),
             removed: RefCell::default(),
+            pressed: Cell::new(None),
         });
         // The app stays when its windows are closed.
         std::mem::forget(gtk_app.hold());
@@ -145,18 +151,43 @@ impl App {
     fn obey(self: &Rc<Self>, command: &str) -> glib::ExitCode {
         match command {
             "--background" => {}
-            "open" => self.open(),
+            "open" => self.once_per_press("open", |app| app.open()),
             "settings" => setup::open(self, &self.gtk_app),
             "next" => self.step(false),
             "previous" => self.step(true),
             "clear" => self.popup().ask_to_clear(true),
-            "private" => self.toggle_private(true),
+            "private" => self.once_per_press("private", |app| app.toggle_private(true)),
             other => {
                 eprintln!("qlyro: unknown command {other}");
                 return glib::ExitCode::FAILURE;
             }
         }
         glib::ExitCode::SUCCESS
+    }
+
+    /// GNOME runs a shortcut again and again while its keys are held, which would switch back and forth.
+    ///
+    /// - The first command acts at once.
+    /// - One right after another is a repeat.
+    /// - One after a short break can be the first repeat, so it waits for the next one.
+    fn once_per_press(self: &Rc<Self>, command: &'static str, act: fn(&Rc<Self>)) {
+        let now = Instant::now();
+        let last = self.pressed.replace(Some((command, now)));
+        let since = last
+            .filter(|(before, _)| *before == command)
+            .map(|(_, time)| now - time);
+        match since {
+            Some(since) if since < REPEAT_TIME => {}
+            Some(since) if since < FIRST_REPEAT_TIME => {
+                let app = self.clone();
+                glib::timeout_add_local_once(REPEAT_TIME, move || {
+                    if app.pressed.get() == Some((command, now)) {
+                        act(&app);
+                    }
+                });
+            }
+            _ => act(self),
+        }
     }
 
     fn choose(self: &Rc<Self>, choice: Choice) {

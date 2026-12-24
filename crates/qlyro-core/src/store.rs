@@ -1,8 +1,8 @@
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{
-    Connection, OptionalExtension, Result, Row, Transaction, TransactionBehavior, params,
+    Connection, ErrorCode, OptionalExtension, Result, Row, Transaction, TransactionBehavior, params,
 };
 
 use crate::clip::{Clip, Format, Kind};
@@ -10,6 +10,8 @@ use crate::words;
 
 const MINUTE_MICROS: i64 = 60_000_000;
 const PREVIEW_CHARS: u32 = 500;
+/// How long to wait while another program writes.
+const PATIENCE: Duration = Duration::from_secs(10);
 /// Free space inside the file is given back to the disk once it passes this size.
 const MAX_FREE_BYTES: i64 = 32 * 1024 * 1024;
 
@@ -486,15 +488,31 @@ impl Store {
 
 pub(crate) fn connect(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
-    db.busy_timeout(Duration::from_secs(10))?;
+    db.busy_timeout(PATIENCE)?;
+    db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL")?;
+    use_write_ahead_log(&db)?;
     db.execute_batch(
-        "PRAGMA auto_vacuum = INCREMENTAL;
-         PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
+        "PRAGMA synchronous = NORMAL;
          PRAGMA journal_size_limit = 16777216;
          PRAGMA foreign_keys = ON;",
     )?;
     Ok(db)
+}
+
+/// SQLite gives up at once, without the busy timeout, when several programs do this to a new file.
+fn use_write_ahead_log(db: &Connection) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        match db.execute_batch("PRAGMA journal_mode = WAL") {
+            Err(error)
+                if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+                    && start.elapsed() < PATIENCE =>
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
 }
 
 pub fn now_micros() -> i64 {
@@ -692,6 +710,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("history.db")).unwrap();
         (dir, store)
+    }
+
+    #[test]
+    fn many_can_open_a_new_history_at_once() {
+        for _ in 0..100 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("history.db");
+            let start = std::sync::Barrier::new(5);
+            std::thread::scope(|scope| {
+                for _ in 0..5 {
+                    scope.spawn(|| {
+                        start.wait();
+                        Store::open(&path).unwrap().settings().unwrap();
+                    });
+                }
+            });
+        }
     }
 
     fn texts(store: &Store) -> Vec<String> {
