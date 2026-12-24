@@ -77,7 +77,7 @@ The names are the checks of `tools/session/check_window.py`, which uses the wind
 | Install, and set up from the icon | pass | pass | `an installation starts nothing`, `the first start sets everything up` |
 | Start at a real login, copy, and bring an item back with `Super+V` | pass | pass | `both programs start at login`, `copies are saved`, `Super V brings the older one back` |
 | Upgrade | pass, started from the icon | pass, started at login | `an upgrade restarts both`, `an upgrade changes nothing else` |
-| Removal | pass | pass | `a removal ends both programs`, `only the person's own shortcut stays`, `the notifications get Super V back`, `the history stays` |
+| Removal | pass, started at login | pass, started at login and from the icon | `a removal ends both programs`, `only the person's own shortcut stays`, `the notifications get Super V back`, `the history stays` |
 | New installation after a removal | | pass | `a new installation shows the setup again`, `and finds the old history` |
 
 The names are the checks of `tools/package/check_package.py`.

@@ -191,6 +191,12 @@ class Check:
         self.install(packages[2])
         self.finish_setup("a new installation shows the setup again")
         self.report("and finds the old history", {"first one", "second four"} <= set(self.items()))
+        self.report("started from the icon, the app is no service",
+                    "qlyro" in self.programs() and self.services("is-active")[0] == "inactive")
+        self.remove()
+
+        self.install(packages[2])
+        self.finish_setup("the setup shows again each time")
         self.log_in("x11")
         self.report("both programs start at login", self.becomes(
             lambda: len(self.programs()) == 2 and self.services("is-active") == ["active"] * 2))
