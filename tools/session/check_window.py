@@ -276,6 +276,26 @@ class Check(AppCheck):
         self.press("esc", "esc")
         time.sleep(0.3)
         self.report("closing asks before it drops an unsaved text", asked and self.is_open_now())
+        self.press("ctrl+e")
+        time.sleep(0.4)
+        self.type("unsaved ")
+        # Another program writes, so the save has to wait.
+        busy = sqlite3.connect(self.folder + "/history.db", isolation_level=None)
+        busy.execute("BEGIN IMMEDIATE")
+        self.press("ctrl+s")
+        self.type("more ")
+        busy.close()
+        self.becomes(lambda: self.item("unsaved ring the electrician"))
+        time.sleep(0.3)
+        self.press("ctrl+s")
+        self.report("letters typed during a save stay for the next one",
+                    self.becomes(lambda: self.item("unsaved more ring the electrician")))
+        self.press("ctrl+e")
+        time.sleep(0.4)
+        self.press("ctrl+a")
+        self.type("ring the electrician")
+        self.press("ctrl+s")
+        self.becomes(lambda: self.item("ring the electrician"))
 
     def everything(self, until=2**62):
         """What an export must bring back. The numbers of items and tags may differ."""

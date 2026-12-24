@@ -59,7 +59,15 @@ impl Activity {
                 &event,
             )?;
         }
-        let recent = Arc::new(Mutex::new(VecDeque::new()));
+        // Known before the first copy is judged. Changes meanwhile wait in `events`.
+        let now = active_now(&bus).and_then(|sender| {
+            Some(Active {
+                program: program_of_sender(&bus, &sender)?,
+                sender,
+                until: None,
+            })
+        });
+        let recent = Arc::new(Mutex::new(VecDeque::from_iter(now)));
         let (listener, list) = (bus.clone(), recent.clone());
         let thread = std::thread::Builder::new()
             .name("windows".into())
@@ -114,9 +122,6 @@ fn listen(bus: &Connection, events: MessageIterator, recent: &Mutex<VecDeque<Act
             });
         }
     };
-    if let Some(sender) = active_now(bus) {
-        change(sender, true);
-    }
     for event in events.flatten() {
         let header = event.header();
         let (Some(sender), Some(member)) = (header.sender(), header.member()) else {

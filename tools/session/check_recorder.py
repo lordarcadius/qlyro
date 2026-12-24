@@ -3,6 +3,7 @@
 import itertools
 import json
 import os
+import signal
 import socket
 import sqlite3
 import sys
@@ -230,10 +231,8 @@ class Check:
         with open(vault, "w") as file:
             file.write(COPY_AND_QUIT)
         python = os.path.realpath("/usr/bin/python3")
-        self.change_settings(ignored=f"/usr/bin/gedit\tgedit\n{python} {vault}\tVault")
-        with socket.socket(socket.AF_UNIX) as recorder:
-            recorder.connect(self.session.path("xdg_data_home/qlyro/recorder.sock"))
-            recorder.sendall(b"settings\n")
+        self.ignored_while_active()
+        self.ignore(f"/usr/bin/gedit\tgedit\n{python} {vault}\tVault")
         time.sleep(0.3)
 
         with open(self.session.path("ignored.txt"), "w") as file:
@@ -259,6 +258,36 @@ class Check:
         self.copy_until("a copy from an app that is not ignored", [("1",)],
                         lambda f: "text/html" in f and self.items() != before)
         self.session.stop(app)
+
+    def ignored_while_active(self):
+        """Nothing tells about an app that was active before, so the recorder has to ask for it."""
+        # A frozen app makes the answer slow.
+        frozen = self.session.run("/usr/bin/python3", "-c", "import gi; gi.require_version('Gtk', '3.0'); "
+                                  "from gi.repository import Gtk; Gtk.Window(title='Frozen').show_all(); Gtk.main()")
+        time.sleep(1)
+        frozen.send_signal(signal.SIGSTOP)
+        with open(self.session.path("early.txt"), "w") as file:
+            file.write("before the app is ignored")
+        app = self.session.run("gedit", "--standalone", "early.txt")
+        self.copy_until("a copy before its app is ignored", [("ctrl", "a"), ("ctrl", "c")],
+                        lambda f: f.get(TEXT) == b"before the app is ignored")
+        self.session.keys("a")
+        before = self.items()
+        self.ignore("/usr/bin/gedit\tgedit")
+        self.session.keys("ctrl", "a")
+        self.session.keys("ctrl", "c")
+        time.sleep(1.5)
+        self.stays_unsaved("a copy right after its app is ignored is not saved", "a", before)
+        frozen.send_signal(signal.SIGCONT)
+        self.session.stop(app)
+        self.session.stop(frozen)
+        self.ignore("")
+
+    def ignore(self, apps):
+        self.change_settings(ignored=apps)
+        with socket.socket(socket.AF_UNIX) as recorder:
+            recorder.connect(self.session.path("xdg_data_home/qlyro/recorder.sock"))
+            recorder.sendall(b"settings\n")
 
     def stays_unsaved(self, name, offered, before):
         """The offered text or format must be on the clipboard, or the copy never happened."""

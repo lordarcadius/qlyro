@@ -710,6 +710,10 @@ impl Window {
         glib::spawn_future_local(async move {
             let id = entry.id;
             let text = app.reader.run(move |reader| reader.editable(id)).await;
+            let is_selected = window.list.selected().is_some_and(|entry| entry.id == id);
+            if window.state.editing.get().is_some() || !is_selected {
+                return;
+            }
             match text.flatten() {
                 Some(text) => window.start_editing(id, &text),
                 None => app.say("This text is too long to edit here."),
@@ -764,8 +768,9 @@ impl Window {
         if text.is_empty() {
             return;
         }
+        let new = text.clone();
         let save = move |writer: &mut Writer| {
-            let saved = writer.store.edit(id, &text)?;
+            let saved = writer.store.edit(id, &new)?;
             Ok((saved, writer.store.current()? == Some(id)))
         };
         self.change(save, move |window, (saved, is_current)| {
@@ -773,7 +778,10 @@ impl Window {
                 let text = "This item was deleted meanwhile. Copy your text to keep it.";
                 return window.with_app(|app| app.say(text));
             }
-            window.stop_editing();
+            // Letters typed during the save wait for the next one.
+            if window.state.editing.get() == Some(id) && window.preview.edited() == text {
+                window.stop_editing();
+            }
             if is_current {
                 window.with_app(|app| app.copy(id, false));
             }
