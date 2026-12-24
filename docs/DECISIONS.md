@@ -2,6 +2,26 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-24: Stage 3, full app
+- **Tagged items are kept like pinned ones.** They do not count for the limits, and no kind of clear removes them until the tag goes.
+- **Opening the app shows the window, and the shortcut and the bar show the popup.** The desktop file starts `qlyro` without a word after it.
+- **The window's list holds no object for each item.** It knows only how many rows there are, and reads the items that come into view. So 100,000 items open as fast as a few.
+- **An edited item becomes plain text.** Its formats no longer fit to the new text. It keeps its place, pin and tags. If it is on the clipboard, the new text goes there.
+- **An export is a small database file with a fingerprint of its content.** Any damage is noticed before the import changes something. It holds no settings and no removed items, and only its owner can read the file.
+- **An import skips what is there already,** and adds in batches of 200 items or 16 MB, so the recorder can save copies meanwhile.
+- **A limit or an import never removes items without a question.** An import over the limits offers to raise them, with a quarter of room above, so that the next copy does not remove the oldest item.
+- **An ignored app is known by its program, not by its window.** On X11 the owner of the clipboard names its process. On Wayland the active window counts, through the accessibility service and XWayland.
+- **A copy is judged on a thread of its own.** Asking other programs can take long, and the clipboard thread never waits.
+- **Without a free file watcher, the app looks for changes once a second.** All programs of a person share 128 of them, and 95 were in use on this PC.
+- **The text cursor of the window's text is never hidden.** GTK 4.6 can abort the whole app when it is hidden while it blinks.
+- **On Wayland the open window appears anew when it is chosen in the bar menu.** GNOME raises an existing window only for a click that it knows about.
+- **Known limits:**
+  - On Wayland, apps that neither the accessibility service nor XWayland names cannot be ignored. Chrome and VS Code are such apps when they run as Wayland apps. On X11 every app can be ignored.
+  - Tools such as `xclip` hand their copy to another process. On X11 the active app counts for them.
+  - An ignored app that closes at once after its copy is not saved. Neither is any other app that does so within about 2 ms.
+  - Keys that GNOME or another shortcut has already never reach the page for shortcuts, so they cannot be chosen there.
+  - A text of more than 100,000 characters, or with a line of more than 4,000, cannot be edited in the window.
+
 ## 2026-12-24: Stage 2, bar icon and popup
 - **Only the recorder puts items on the clipboard.** The app asks it over a socket. A Wayland app can write to the clipboard only while its window has the focus, and the popup closes at that moment.
 - **Copying an old item leaves it at its place in the list.** Clipboard Indicator does the same by default. The item on the clipboard is marked "now".
@@ -56,7 +76,7 @@ Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only
 - **Time out a stuck transfer and move on.** GTK 4.6.9 on X11 never sends a copy larger than 16 MB. Two ordinary apps could not pass 20 MB between them either.
 - **Save each text once.** X11 apps offer the same text as `UTF8_STRING`, `STRING`, `TEXT` and `COMPOUND_TEXT` as well.
 - **Put copies back after the source app closes.** On both sessions GNOME keeps only plain text. With all saved formats put back, a spreadsheet kept its colours and formula after Calc was closed.
-- **Find the active app through the accessibility service on Wayland.** It named GTK4, gedit, LibreOffice, Chrome and Terminal correctly with default settings. Its cost in Chrome is not measured yet: check in stage 3.
+- **Find the active app through the accessibility service on Wayland.** It names GTK 4 apps, gedit, LibreOffice and Terminal. It does not name Chrome and VS Code when they run as Wayland apps, which stage 3 found. Through XWayland they are named.
 - **Paste with `Ctrl+V`, or `Ctrl+Shift+V` in terminals.** If the app is unknown, `Shift+Insert` worked in Terminal, gedit and Chrome when the middle-click clipboard held the same text.
 - **Send and read whole messages between the shortcut command and the popup.** A message sent in pieces crashed the test popup.
 

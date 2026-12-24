@@ -2,6 +2,42 @@
 
 Speed and memory after each stage, on the same PC.
 
+## Stage 3 (full app)
+100,000 items, release build, same PC, which was in use during the runs.
+
+Window, in hidden sessions, from the key press to the new text on the right side:
+
+| Step | X11 | Wayland |
+|---|---|---|
+| Open the window | 60 to 80 ms | 55 to 160 ms |
+| The list is there with the first item | at most 0.56 s | at most 0.31 s |
+| Arrow keys and Page Down | 18 to 27 ms | 19 to 29 ms |
+| Jump to the oldest item | 0.22 s | 0.06 s |
+
+- The second line includes the time that the test itself needs to read the window, about 0.1 to 0.2 seconds.
+- A new copy while the window is open costs about 0.2 s of processor time on X11 and 0.14 s on Wayland. While it is closed: 20 to 60 ms.
+- 12 seconds after the last key, the open window uses no processor time.
+- App memory without its share of common libraries (PSS): 53 MB on X11 and 39 MB on Wayland after the start, 83 MB and 64 MB with the window open. After a search and new copies it is 115 to 122 MB and 98 MB, of which about 40 MB is the history file, which the system can take back.
+- Recorder: 5 MB (PSS). No measurable CPU in 5 seconds.
+- Popup: opens in 42 ms on X11 (at most 48, first time 81) and 32 ms on Wayland (at most 46, first time 48).
+
+Recorder: finding the program behind a copy takes 0.13 to 0.33 ms, on a thread that no copy waits for. The list of open apps takes 0.9 ms on X11 and 6 ms on Wayland.
+
+Storage and search, from the same benchmark as before:
+
+| Step | Time |
+|---|---|
+| Search inside a small tag, no result | 4.2 ms, with two letters 9.4 ms |
+| Search inside a tag with 50,000 items | 17 to 31 ms |
+| First page of a tag | 0.24 ms, with 50,000 items 17 ms |
+| Number of items in each tag | 1.9 ms |
+| Delete a tag with 50,000 items | 155 ms |
+| Export | 0.23 s |
+| Check an export file | 1.4 s |
+| Import into an empty history | 21.5 s, in batches, while the app stays usable |
+
+- **Over the target of 16 ms:** searching inside a tag with 50,000 items. Tags are set by hand, so one of that size is not expected.
+
 ## Stage 2 (bar icon and popup)
 Popup with 100,000 items, release build, two runs of 20 opens with the real shortcut, from the press of `V` to the first drawn frame. Target: 50 ms. Run `check_popup.py` with the path of a filled history to repeat it.
 

@@ -65,6 +65,10 @@ class Check(AppCheck):
     def details(self, text):
         return self.becomes(lambda: self.detail() == text)
 
+    def newest_is(self, text):
+        """Goes to the top again and again, because the window hears of a copy a moment later."""
+        return self.becomes(lambda: self.press("home") or self.detail() == text)
+
     def says(self, *words):
         """Whether one label or button of the window has all these words."""
         names = lambda: [control["name"] for control in self.controls.all()]
@@ -129,8 +133,7 @@ class Check(AppCheck):
         self.press("home", "down", "down", "pagedown")
         self.report("the arrow keys and Page Down move in the list", self.details("note 137"))
         self.save("a copy while it is open")
-        self.press("home")
-        self.report("a new copy shows up at once", self.details("a copy while it is open"))
+        self.report("a new copy shows up", self.newest_is("a copy while it is open"))
         self.search("budegt")
         self.report("a mistyped search finds the item", self.details("budget for friday"))
         self.press("enter")
@@ -424,7 +427,9 @@ class Check(AppCheck):
             self.use(name)
             self.press(pressed)
             self.report(f"another shortcut for “{name}”", self.becomes(lambda: keys(command) == saved))
-        self.report("the shortcuts of other apps stay", self.setting(MEDIA_KEYS, "custom-keybindings") == paths)
+        self.report("the shortcuts of other apps and of GNOME stay",
+                    self.setting(MEDIA_KEYS, "custom-keybindings") == paths
+                    and self.setting("org.gnome.shell.keybindings", "toggle-message-tray") == "['<Super>m']")
         self.use("Next item")
         self.press("ctrl+alt+j", "esc")
         time.sleep(0.5)
@@ -484,11 +489,9 @@ class Check(AppCheck):
         time.sleep(1.5)
         self.show()
         self.save("copied without a watcher")
-        time.sleep(1.5)
-        self.press("home")
         with open(self.session.path("app.log"), errors="replace") as file:
             tried = "cannot watch the history" in file.read()
-        self.report("the app works without a file watcher", tried and self.details("copied without a watcher"))
+        self.report("the app works without a file watcher", tried and self.newest_is("copied without a watcher"))
         self.session.stop(self.app)
         self.start("--background")
         time.sleep(1)

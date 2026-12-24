@@ -12,6 +12,8 @@ use crate::rows::{Entry, Look, Row};
 
 /// How many rows fit without scrolling, with two headings.
 const ROWS_IN_VIEW: u32 = 9;
+/// With more changes than this, one large change costs less.
+const MAX_CHANGES: usize = 20;
 
 /// What a click in the list asks for.
 #[derive(Clone, Copy, Debug)]
@@ -212,9 +214,9 @@ impl List {
     pub fn show(&self, rows: Vec<Row>, select: Select) {
         let place = self.selection.selected();
         let was = self.rows.borrow().get(place as usize).cloned();
-        let (start, removed, added) = difference(&self.rows.borrow(), &rows);
+        let changes = differences(&self.rows.borrow(), &rows);
         self.rows.replace(rows);
-        if removed + added > 0 {
+        for (start, removed, added) in changes {
             self.places.change(start, removed, added);
         }
         self.show_changes();
@@ -332,6 +334,48 @@ fn nearest_item(rows: &[Row], place: usize) -> Option<usize> {
     (place..rows.len())
         .find(is_item)
         .or_else(|| (0..place).rev().find(is_item))
+}
+
+/// Where the lists differ, from the start to the end: a place in the new list, how many rows go
+/// there and how many come.
+/// - A long history has one order, so each place is found. A full one changes at both ends at once.
+/// - Other lists give one place, with all rows between the first and the last change.
+fn differences(old: &[Row], new: &[Row]) -> Vec<(usize, usize, usize)> {
+    let is_long = |rows: &[Row]| rows.is_sorted_by(|one, next| one.copied() > next.copied());
+    if is_long(old) && is_long(new) {
+        let changes = ordered_differences(old, new);
+        if changes.len() <= MAX_CHANGES {
+            return changes;
+        }
+    }
+    let (start, removed, added) = difference(old, new);
+    let is_change = removed + added > 0;
+    Vec::from_iter(is_change.then_some((start, removed, added)))
+}
+
+fn ordered_differences(old: &[Row], new: &[Row]) -> Vec<(usize, usize, usize)> {
+    let mut changes = Vec::new();
+    let (mut from, mut to) = (0, 0);
+    let mut change = (0, 0, 0);
+    while from < old.len() || to < new.len() {
+        // `None` after the last row is less than every moment.
+        let [was, is] = [old.get(from), new.get(to)].map(|row| row.and_then(Row::copied));
+        if was == is {
+            if change.1 + change.2 > 0 {
+                changes.push(change);
+            }
+            (from, to) = (from + 1, to + 1);
+            change = (to, 0, 0);
+        } else if was > is {
+            (from, change.1) = (from + 1, change.1 + 1);
+        } else {
+            (to, change.2) = (to + 1, change.2 + 1);
+        }
+    }
+    if change.1 + change.2 > 0 {
+        changes.push(change);
+    }
+    changes
 }
 
 /// Where two lists start to differ, how many rows go and how many come.
@@ -657,6 +701,29 @@ mod tests {
         for (new, expected) in cases {
             assert_eq!(difference(&old, new), expected);
         }
+    }
+
+    #[test]
+    fn finds_every_change_of_a_long_history() {
+        let rows = |ids: &[i64]| ids.iter().map(|&id| item(id)).collect::<Vec<Row>>();
+        let old = rows(&[9, 8, 6, 5, 3]);
+        let cases: [(&[i64], &[(usize, usize, usize)]); 7] = [
+            (&[9, 8, 6, 5, 3], &[]),
+            (&[10, 9, 8, 6, 5], &[(0, 0, 1), (5, 1, 0)]),
+            (&[9, 7, 6, 4, 3], &[(1, 1, 1), (3, 1, 1)]),
+            (&[8, 6, 5, 3, 2, 1], &[(0, 1, 0), (4, 0, 2)]),
+            (&[], &[(0, 5, 0)]),
+            (&[12, 11], &[(0, 5, 2)]),
+            (&[9, 3], &[(1, 3, 0)]),
+        ];
+        for (new, expected) in cases {
+            assert_eq!(differences(&old, &rows(new)), expected);
+        }
+        assert_eq!(differences(&[], &old), [(0, 0, 5)]);
+        let (even, odd) = ((0..60).rev().map(|id| item(id * 2)), (0..60).rev());
+        let odd: Vec<Row> = odd.map(|id| item(id * 2 + 1)).collect();
+        assert_eq!(differences(&Vec::from_iter(even), &odd), [(0, 60, 60)]);
+        assert_eq!(differences(&[item(1), item(2)], &[item(2)]), [(0, 1, 0)]);
     }
 
     #[test]

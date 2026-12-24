@@ -8,7 +8,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 - Stage 1: done on X11 and Wayland, in hidden sessions. The Kronos check passed.
 - Stage 2: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
   - Open, for Vipul to accept or not: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
-- Stage 3: to do.
+- Stage 3: testing. All checks pass on X11 and Wayland, in hidden sessions. The Kronos check is next.
 - Stage 4: to do.
 - Stage 5: to do.
 
@@ -42,7 +42,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 | 18 | Full keyboard control | done | pass | pass | `match case works with keys`, `regex search works with keys`, `the private button works with keys`, `the clear button works with keys`, and all checks without a click |
 | 19 | Light and dark themes | done | pass | pass | `the popup follows the desktop's light and dark style`, `a chosen theme wins` |
 | 20 | Optional notifications | done | pass | pass | `a notification for each copy, only when chosen`, `a password is in no notification and no log` |
-| 21 | First-run setup and start at login | done | pass | pass | `nothing changes before setup is finished`, `both programs start at login`, the four `Settings` checks, `only the new shortcut opens the popup`, `check_login.py` with a real systemd |
+| 21 | First-run setup and start at login | done | pass | pass | `nothing changes before setup is finished`, `both programs start at login`, the settings checks of `check_window.py`, `check_login.py` with a real systemd |
 
 The names are the checks of `tools/session/check_popup.py`, which uses the app with keys and mouse on both sessions. `check_login.py` runs on X11 only, because systemd does the same on both.
 
@@ -50,12 +50,14 @@ The names are the checks of `tools/session/check_popup.py`, which uses the app w
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 7 | Ignore chosen apps | to do | | | |
-| 22 | Complete history | to do | | | |
-| 23 | Tags that also work as folders | to do | | | |
-| 24 | Edit text | to do | | | |
-| 25 | Export and import | to do | | | |
-| 26 | All settings | to do | | | |
+| 7 | Ignore chosen apps | testing | pass | pass, apart from the known limit | the `ignored app` checks of `check_recorder.py`, `an open app can be chosen to be ignored`, `its copies are not saved from then on` |
+| 22 | Complete history | testing | pass | pass | `the app opens with all items, ready for typing`, `End reaches the oldest item`, `the scroll bar reaches the oldest item`, `finds_every_change_of_a_long_history` |
+| 23 | Tags that also work as folders | testing | pass | pass | `a tag shows only its items`, `tagged items outlive a clear and the limits`, `a tag is deleted after a question, and its item stays`, tag tests in `store.rs` |
+| 24 | Edit text | testing | pass | pass | `an edited item keeps its place, pin and tag`, `only the new text can be found`, `the clipboard gets the new text`, `closing asks before it drops an unsaved text` |
+| 25 | Export and import | testing | pass | pass | `importing it again changes nothing`, `a foreign file is refused and changes nothing`, `the import raises the limits when asked to, and brings all back exactly`, tests in `transfer.rs` |
+| 26 | All settings | testing | pass | pass | one check for each switch, choice, limit and shortcut, `a lower limit asks first, and Esc keeps all`, `private mode works at once` |
+
+The names are the checks of `tools/session/check_window.py`, which uses the window with keys and mouse on both sessions, and the tests of `cargo test`.
 
 ## Stage 4 features
 

@@ -5,7 +5,8 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 ## Structure
 - `crates/qlyro-core`: storage, search, limits and settings. No UI and no clipboard code.
 - `crates/qlyro-recorder`: background program that records copies and puts them back. `recorder.rs` talks to the clipboard, `history.rs` decides what happens to a copy, `saver.rs` runs those decisions and all disk work on a second thread.
-- `crates/qlyro`: the app with the bar menu, popup, notifications and setup (GTK 4). `app.rs` connects the parts. All database and picture work runs on the threads of `worker.rs`. `data/share` holds the files that the package installs.
+- `crates/qlyro-windows`: finds the program behind a copy and the open apps, on X11 and Wayland.
+- `crates/qlyro`: the app with the bar menu, popup, main window, notifications and setup (GTK 4). `app.rs` connects the parts. All database and picture work runs on the threads of `worker.rs`. `data/share` holds the files that the package installs.
 - `tools/session`: runs both programs in hidden GNOME sessions, with real apps, keys and mouse.
 
 ## Commands
@@ -16,6 +17,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - Speed with 100,000 items, about a minute: `cargo bench -p qlyro-core --bench history`
 - Real apps on both sessions, about a minute: `cargo build && python3 tools/session/check_recorder.py`. Add `x11` or `wayland` to run one.
 - App on both sessions, about two minutes: `cargo build && python3 tools/session/check_popup.py`. It takes `x11` and `wayland` too. The path of a large history, made with `cargo bench -p qlyro-core --bench history -- /path/100k.db`, times the popup with it instead (needs `cargo build --release`).
+- Main window on both sessions, about four minutes: `cargo build && python3 tools/session/check_window.py`. It takes `x11` and `wayland` too. `app_check.py` holds what it shares with the popup check, and `controls.py` reads the window through the accessibility service.
 - Start at login and restart after a crash: `python3 tools/session/check_login.py`
 
 ## Rules
