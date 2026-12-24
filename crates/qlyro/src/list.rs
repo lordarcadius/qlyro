@@ -111,6 +111,7 @@ impl List {
             .can_focus(false)
             .build();
         let widget = gtk::ScrolledWindow::builder()
+            .can_focus(false)
             .child(&view)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)

@@ -8,8 +8,8 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **Pinned items do not count for the limits,** and no kind of clear removes them.
 - **Removing is undoable for 10 seconds.** Removed items are hidden at once and deleted for good after that, or at the next start, so a crash never brings them back.
 - **The popup closes 300 ms after it loses the focus, not at once.** On X11 any global shortcut takes the focus for as long as its keys are down.
-- **A held shortcut counts once.** GNOME runs a custom shortcut again and again while its keys are held, which opened and closed the popup up to 17 times. So a second press within 0.8 seconds takes effect 0.1 seconds later.
-- **The popup is laid out ahead of its first open.** Without that, the first open after login took about 68 ms.
+- **A held shortcut counts once.** GNOME runs a custom shortcut again and again while its keys are held, which opened and closed the popup up to 17 times. So a second press within 0.8 seconds takes effect 0.1 seconds later. When the popup closed in another way, such as Enter or Esc, the next press acts at once.
+- **The popup is laid out ahead of its first open.** Without that, the first open took about 20 ms longer on both sessions.
 - **The app starts itself again with the CPU renderer.** It is set in the environment, which GTK reads before the app can change it.
 - **Shortcuts are GNOME custom shortcuts.** Setup adds them next to the person's own and takes `Super V` from GNOME's notifications, which stay on `Super M`. Nothing changes before setup is finished.
 - **The default keys are the ones of Clipboard Indicator,** apart from `Super V` for the popup. If that extension is on, setup says that both would react.

@@ -346,9 +346,10 @@ impl Popup {
             .is_some_and(|panel| panel.contains_point(&point))
     }
 
+    /// What the shortcut does.
     pub fn toggle(&self) {
         if self.window.is_visible() {
-            self.close();
+            self.hide();
         } else {
             self.open();
         }
@@ -381,6 +382,11 @@ impl Popup {
     }
 
     pub fn close(&self) {
+        self.with_app(|app| app.forget_shortcut());
+        self.hide();
+    }
+
+    fn hide(&self) {
         if self.is_open() {
             glib::g_debug!("qlyro", "popup hidden");
         }

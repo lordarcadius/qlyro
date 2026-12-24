@@ -37,7 +37,7 @@ SETTINGS = [
 ]
 KEYS = dict(zip("1234567890", range(2, 12))) | dict(zip("qwertyuiop", range(16, 26)))
 KEYS |= dict(zip("asdfghjkl", range(30, 39))) | dict(zip("zxcvbnm", range(44, 51)))
-KEYS |= {"esc": 1, "tab": 15, "enter": 28, "ctrl": 29, "shift": 42, "space": 57, "f8": 66, "f9": 67, "f10": 68,
+KEYS |= {"-": 12, ".": 52, "alt": 56, "esc": 1, "tab": 15, "enter": 28, "ctrl": 29, "shift": 42, "space": 57, "f8": 66, "f9": 67, "f10": 68,
          "f11": 87, "f12": 88, "up": 103, "right": 106, "down": 108, "pagedown": 109, "delete": 111, "super": 125}
 LEFT = 272
 REMOTE = "org.gnome.Mutter.RemoteDesktop"

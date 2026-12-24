@@ -232,7 +232,7 @@ class Check:
         self.report("the shortcut also closes the popup", self.closes())
         time.sleep(1)
         held = []
-        for seconds in (0.6, 1.2):
+        for seconds in (0.6, 0.6, 1.2, 1.2):
             self.session.hold("super")
             self.session.hold("v")
             time.sleep(seconds)
@@ -240,10 +240,8 @@ class Check:
             self.session.release("super")
             time.sleep(0.3)
             held.append(self.is_open())
-            self.press("esc")
-            self.closes()
             time.sleep(1)
-        self.report("holding the shortcut opens the popup once", held == [True, True])
+        self.report("holding the shortcut opens or closes the popup once", held == [True, False] * 2)
         self.open()
         self.type("budget")
         time.sleep(0.3)
@@ -371,6 +369,84 @@ class Check:
         self.choose_in_bar(4)
         self.report("a click in the bar menu copies an item", self.holds("under_scores_here"))
 
+    def controls(self):
+        """Reaches every button of the popup with the Tab key."""
+        for text in ("Alpha case", "alpha case", "code 123", "code abc"):
+            self.save(text)
+        back = "shift+tab"
+        self.open()
+        self.press("shift+a", *"lpha", "tab", "space", back)
+        time.sleep(0.3)
+        self.press("enter")
+        self.report("match case works with keys", self.holds("Alpha case"))
+        self.open()
+        self.press(*"code.1", "tab", "tab", "space", back, back)
+        time.sleep(0.3)
+        self.press("enter")
+        self.report("regex search works with keys", self.holds("code 123"))
+        private = lambda: self.stored("private")
+        self.open()
+        self.press("tab", "tab", "tab", "space")
+        on = self.becomes(lambda: private() == 1)
+        self.press("space")
+        self.report("the private button works with keys", on and self.becomes(lambda: private() == 0))
+        before = self.items()
+        self.press("tab", "enter")
+        time.sleep(0.3)
+        self.press("esc")
+        time.sleep(0.3)
+        asked = self.items() == before
+        # Cancel gives the focus back to the search field.
+        self.press("tab", "tab", "tab", "tab", "enter")
+        time.sleep(0.3)
+        self.press("enter")
+        cleared = self.becomes(lambda: self.items() == (before[0], []))
+        self.press("ctrl+z")
+        self.report("the clear button works with keys, and Ctrl Z brings all back",
+                    asked and cleared and self.becomes(lambda: self.items() == before))
+        self.press("esc")
+        self.closes()
+
+    def settings(self):
+        opening = f"{MEDIA_KEYS}.custom-keybinding:{KEY_FOLDER}qlyro-open/"
+        paths = self.setting(MEDIA_KEYS, "custom-keybindings")
+        kept = lambda: (self.setting(MEDIA_KEYS, "custom-keybindings") == paths
+                        and self.setting("org.gnome.shell.keybindings", "toggle-message-tray") == "['<Super>m']")
+
+        def change(keys, theme):
+            """Goes through the window from the shortcut to the theme, and saves."""
+            # Settings is the last line of the menu, and the arrow keys stop there.
+            self.choose_in_bar(30)
+            time.sleep(1)
+            self.press("tab", "space")
+            time.sleep(0.2)
+            self.press(keys)
+            self.press("tab", "space", "tab", "space", *["tab"] * theme, "space")
+            time.sleep(0.3)
+            self.session.screenshot(self.session.path("settings.png"))
+            self.press(*["shift+tab"] * (theme + 3), "enter")
+
+        change("ctrl+alt+b", theme=3)
+        self.report("Settings changes the shortcut and keeps the others", self.becomes(
+            lambda: self.setting(opening, "binding") == "'<Control><Alt>b'") and kept())
+        self.report("Settings stores notifications and the theme", self.becomes(
+            lambda: (self.stored("notify"), self.stored("theme")) == (1, 2)))
+        self.report("Settings turns the start at login off", self.becomes(lambda: self.session.enabled == set()))
+        time.sleep(0.5)
+        self.press("super+v")
+        time.sleep(0.7)
+        old = self.is_open()
+        self.press("ctrl+alt+b")
+        self.report("only the new shortcut opens the popup, in the new theme",
+                    self.becomes(self.is_open) and not old and self.becomes(lambda: self.pixel(PANEL) == DARK))
+        self.press("esc")
+        self.closes()
+        change("super+v", theme=1)
+        self.report("Settings changes everything back", self.becomes(
+            lambda: self.setting(opening, "binding") == "'<Super>v'" and self.stored("theme") == 0
+            and self.stored("notify") == 0 and len(self.session.enabled) == 2) and kept())
+        time.sleep(0.5)
+
     def themes(self):
         colours = []
         for scheme in ("prefer-dark", "default"):
@@ -406,13 +482,17 @@ class Check:
         self.press("enter")
         self.report("a missing recorder is reported", self.told("Not copied"))
 
+    def stored(self, name):
+        found = self.db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+        return found and found[0]
+
     def set(self, **values):
         with sqlite3.connect(self.folder + "/history.db", isolation_level="IMMEDIATE") as db:
             db.executemany("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", values.items())
 
     def run(self):
         for part in (self.setup, self.popup, self.pins, self.removing, self.clearing, self.shortcuts, self.previews,
-                     self.bar, self.themes, self.notifications):
+                     self.bar, self.controls, self.settings, self.themes, self.notifications):
             part()
 
     def speed(self, rounds=20):

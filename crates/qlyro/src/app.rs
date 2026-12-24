@@ -190,6 +190,11 @@ impl App {
         }
     }
 
+    /// The popup closed in another way, so the next shortcut is a new press and acts at once.
+    pub fn forget_shortcut(&self) {
+        self.pressed.set(None);
+    }
+
     fn choose(self: &Rc<Self>, choice: Choice) {
         match choice {
             Choice::Open => self.open(),

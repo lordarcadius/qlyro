@@ -3,14 +3,16 @@
 Speed and memory after each stage, on the same PC.
 
 ## Stage 2 (bar icon and popup)
-Popup with 100,000 items, release build, 20 opens with the real shortcut, from the press of `V` to the first drawn frame. Target: 50 ms. Run `check_popup.py` with the path of a filled history to repeat it.
+Popup with 100,000 items, release build, two runs of 20 opens with the real shortcut, from the press of `V` to the first drawn frame. Target: 50 ms. Run `check_popup.py` with the path of a filled history to repeat it.
 
 | Session | Typical | Slowest after the first | First |
 |---|---|---|---|
-| X11 | 39 ms | 46 ms | 79 ms |
-| Wayland | 31 ms | 33 ms | 45 ms |
+| X11 | 40 to 41 ms | 46 to 51 ms | 79 to 93 ms |
+| Wayland | 32 to 33 ms | 34 to 46 ms | 46 to 55 ms |
 
-- The first open after each start of the app: 46 to 51 ms on X11 and 44 to 48 ms on Wayland. Only the very first shortcut of a session takes longer on X11, 78 to 80 ms, also when the app is started again.
+- The PC was in use during these runs (load 4.5).
+- The first open after each start of the app: 47 to 56 ms on X11 and 45 to 64 ms on Wayland.
+- **Over the target:** the very first shortcut of a session on X11 takes 79 to 93 ms, because the shortcut's own small program is not in memory yet.
 - App memory without its share of common libraries (PSS): 50 MB on X11 and 36 MB on Wayland after the start. After an open and a search it is 84 MB and 72 MB, of which about 30 MB is the history file, which the system can take back. With all shared libraries counted (RSS) it is 151 MB and 103 MB.
 - Recorder memory: 4 MB (PSS).
 

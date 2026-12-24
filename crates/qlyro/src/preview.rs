@@ -43,6 +43,7 @@ impl Preview {
             .pixels_inside_wrap(6)
             .build();
         let scroll = gtk::ScrolledWindow::builder()
+            .can_focus(false)
             .child(&text)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
