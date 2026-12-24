@@ -38,7 +38,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **A limit or an import never removes items without a question.** An import over the limits offers to raise them, with a quarter of room above, so that the next copy does not remove the oldest item.
 - **An ignored app is known by its program, not by its window.** On X11 the owner of the clipboard names its process. On Wayland the active window counts, through the accessibility service and XWayland.
 - **A copy is judged on a thread of its own.** Asking other programs can take long, and the clipboard thread never waits.
-- **Without a free file watcher, the app looks for changes once a second.** All programs of a person share 128 of them, and 95 were in use on this PC.
+- **Without a free file watcher, the app looks for changes once a second.** All programs of a person share 128 of them, and 69 were in use on this PC in normal work.
 - **The text cursor of the window's text is never hidden.** GTK 4.6 can abort the whole app when it is hidden while it blinks.
 - **On Wayland the open window appears anew when it is chosen in the bar menu.** GNOME raises an existing window only for a click that it knows about.
 - **Known limits:**

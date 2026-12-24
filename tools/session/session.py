@@ -105,7 +105,8 @@ class Session:
     def close(self):
         for program in reversed(self.programs):
             self.stop(program)
-        mark = f"XDG_RUNTIME_DIR={self.env['XDG_RUNTIME_DIR']}".encode()
+        # GNOME starts some programs with only a few of the variables. HOME is among them.
+        mark = f"HOME={self.env['HOME']}".encode()
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
                 with open(f"/proc/{pid}/environ", "rb") as file:
