@@ -12,7 +12,7 @@ Popup with 100,000 items, release build, two runs of 20 opens with the real shor
 
 - The PC was in use during these runs (load 4.5).
 - The first open after each start of the app: 47 to 56 ms on X11 and 45 to 64 ms on Wayland.
-- **Over the target:** the very first shortcut of a session on X11 takes 79 to 93 ms, because the shortcut's own small program is not in memory yet.
+- **Over the target:** the very first shortcut of a session on X11 takes 79 to 93 ms, and up to 122 ms in a separate test. With any other custom shortcut pressed before it, it took 51 to 74 ms, so most of the extra time is GNOME's own first use of a custom shortcut.
 - App memory without its share of common libraries (PSS): 50 MB on X11 and 36 MB on Wayland after the start. After an open and a search it is 84 MB and 72 MB, of which about 30 MB is the history file, which the system can take back. With all shared libraries counted (RSS) it is 151 MB and 103 MB.
 - Recorder memory: 4 MB (PSS).
 
