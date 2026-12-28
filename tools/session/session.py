@@ -105,20 +105,24 @@ class Session:
     def close(self):
         for program in reversed(self.programs):
             self.stop(program)
-        # GNOME starts some programs with only a few of the variables. HOME is among them.
-        mark = f"HOME={self.env['HOME']}".encode()
-        for pid in filter(str.isdigit, os.listdir("/proc")):
-            try:
-                with open(f"/proc/{pid}/environ", "rb") as file:
-                    if mark in file.read().split(b"\0"):
-                        os.kill(int(pid), signal.SIGKILL)
-            except (PermissionError, FileNotFoundError, ProcessLookupError):
-                pass
+        self.kill()
         for mount in self._mounts():
             subprocess.run(["fusermount", "-u", "-z", mount], check=False)
         if self._mounts():
             sys.exit(f"something is still mounted in {self.folder}, so it was not deleted")
         shutil.rmtree(self.folder, ignore_errors=True)
+
+    def kill(self, name=None):
+        """Ends what still runs in this session, or only the programs with this name."""
+        # GNOME starts some programs with only a few of the variables. HOME is among them.
+        mark = f"HOME={self.env['HOME']}".encode()
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/environ", "rb") as file, open(f"/proc/{pid}/comm") as comm:
+                    if mark in file.read().split(b"\0") and name in (None, comm.read().strip()):
+                        os.kill(int(pid), signal.SIGKILL)
+            except (PermissionError, FileNotFoundError, ProcessLookupError):
+                pass
 
     def _mounts(self):
         with open("/proc/self/mountinfo") as file:

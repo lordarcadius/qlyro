@@ -5,6 +5,10 @@
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::sleep;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gtk::gdk_pixbuf::Pixbuf;
@@ -24,7 +28,11 @@ const ICONS: &str = "/app/qlyro/icons/scalable/actions";
 /// Until the bar gives the icon its size.
 const FIRST_SIZE: u16 = 16;
 /// The grey of the other icons in Ubuntu's bar. The colour that GNOME names for them is too dark to see there.
-const GREY: u8 = 0xf2;
+const GREY: u16 = 0xf2;
+/// How dark the edge around the icon is, of 255. It shows the icon on a light bar.
+const EDGE: u16 = 191;
+/// GNOME starts XWayland again after a crash.
+const TRY_AGAIN: Duration = Duration::from_secs(2);
 const REQUEST_DOCK: u32 = 0;
 const XEMBED_VERSION: u32 = 0;
 const XEMBED_MAPPED: u32 = 1;
@@ -48,38 +56,70 @@ pub enum Choice {
     Settings,
 }
 
-pub struct Bar(UnixStream);
+pub struct Bar {
+    private: Arc<AtomicBool>,
+    changed: UnixStream,
+}
 
 impl Bar {
     pub fn start(choices: async_channel::Sender<Choice>) -> Result<Self> {
-        let (bar, news) = UnixStream::pair()?;
+        let (changed, news) = UnixStream::pair()?;
+        changed.set_nonblocking(true)?;
         news.set_nonblocking(true)?;
+        let private = Arc::<AtomicBool>::default();
+        let link = Link {
+            choices,
+            private: private.clone(),
+            news,
+        };
         std::thread::Builder::new()
             .name("bar".into())
-            .spawn(move || {
-                let ended = Icon::connect(choices, news).and_then(Icon::run);
-                if let Err(error) = ended {
-                    eprintln!("qlyro: no icon in the bar: {error:#}");
-                }
-            })?;
-        Ok(Self(bar))
+            .spawn(move || link.keep_icon())?;
+        Ok(Self { private, changed })
     }
 
     pub fn show(&self, private: bool) {
-        // It fails only after the thread has ended, which is in the log then.
-        let _ = (&self.0).write_all(&[private.into()]);
+        if self.private.swap(private, Ordering::SeqCst) != private {
+            // It fails only if the thread has enough such messages waiting already.
+            let _ = (&self.changed).write(&[0]);
+        }
     }
 }
 
-struct Icon {
+/// The thread's side of `Bar`, which stays when the X server goes.
+struct Link {
+    choices: async_channel::Sender<Choice>,
+    private: Arc<AtomicBool>,
+    /// Something to read here means that `private` has changed.
+    news: UnixStream,
+}
+
+impl Link {
+    fn keep_icon(&self) {
+        let mut told = false;
+        loop {
+            let ended = Icon::connect(self).and_then(|icon| {
+                told = false;
+                icon.run()
+            });
+            if let Err(error) = ended
+                && !told
+            {
+                eprintln!("qlyro: no icon in the bar: {error:#}");
+                told = true;
+            }
+            sleep(TRY_AGAIN);
+        }
+    }
+}
+
+struct Icon<'a> {
+    link: &'a Link,
     x: RustConnection,
     screen: usize,
     atoms: Atoms,
     /// Belongs to the bar that takes icons in.
     selection: Atom,
-    choices: async_channel::Sender<Choice>,
-    news: UnixStream,
-    private: bool,
     docked: Option<Docked>,
 }
 
@@ -91,20 +131,18 @@ struct Docked {
     size: (u16, u16),
 }
 
-impl Icon {
-    fn connect(choices: async_channel::Sender<Choice>, news: UnixStream) -> Result<Self> {
+impl<'a> Icon<'a> {
+    fn connect(link: &'a Link) -> Result<Self> {
         let (x, screen) = x11rb::connect(None).context("cannot connect to the X server")?;
         let atoms = Atoms::new(&x)?.reply()?;
         let selection = format!("_NET_SYSTEM_TRAY_S{screen}");
         let selection = x.intern_atom(false, selection.as_bytes())?.reply()?.atom;
         Ok(Self {
+            link,
             x,
             screen,
             atoms,
             selection,
-            choices,
-            news,
-            private: false,
             docked: None,
         })
     }
@@ -129,22 +167,17 @@ impl Icon {
         &self.x.setup().roots[self.screen]
     }
 
-    fn wait(&mut self) -> Result<()> {
+    fn wait(&self) -> Result<()> {
         let mut sources = [
             PollFd::new(self.x.stream(), PollFlags::IN),
-            PollFd::new(&self.news, PollFlags::IN),
+            PollFd::new(&self.link.news, PollFlags::IN),
         ];
         match poll(&mut sources, None) {
             Ok(_) | Err(rustix::io::Errno::INTR) => {}
             Err(error) => return Err(error.into()),
         }
-        let mut news = [0; 64];
-        if let Ok(read @ 1..) = self.news.read(&mut news) {
-            let private = news[read - 1] == 1;
-            if self.private != private {
-                self.private = private;
-                self.draw()?;
-            }
+        if let Ok(1..) = (&self.link.news).read(&mut [0; 64]) {
+            self.draw()?;
         }
         Ok(())
     }
@@ -197,7 +230,7 @@ impl Icon {
             3 => Choice::Settings,
             _ => return,
         };
-        let _ = self.choices.try_send(choice);
+        let _ = self.link.choices.try_send(choice);
     }
 
     /// Asks the bar to take the icon in. Without a bar this waits for the message of the next one.
@@ -307,7 +340,8 @@ impl Icon {
             return Ok(());
         };
         let (width, height) = docked.size;
-        let pixels = picture(self.private, width.into(), height.into())?;
+        let private = self.link.private.load(Ordering::SeqCst);
+        let pixels = picture(private, width.into(), height.into())?;
         let gc = GcontextWrapper::create_gc(&self.x, docked.window, &CreateGCAux::new())?;
         self.x.put_image(
             ImageFormat::Z_PIXMAP,
@@ -325,7 +359,7 @@ impl Icon {
     }
 }
 
-/// The icon in grey in the middle of a see-through picture, as the X server takes it.
+/// The icon in grey with a dark edge, in the middle of a see-through picture, as the X server takes it.
 fn picture(private: bool, width: usize, height: usize) -> Result<Vec<u8>> {
     let name = if private {
         "qlyro-private-symbolic"
@@ -337,21 +371,34 @@ fn picture(private: bool, width: usize, height: usize) -> Result<Vec<u8>> {
     let shape = Pixbuf::from_resource_at_scale(&path, side as i32, side as i32, true)?;
     let (bytes, row) = (shape.read_pixel_bytes(), shape.rowstride() as usize);
     let (left, top) = ((width - side) / 2, (height - side) / 2);
+    // One empty line on each side, so that every pixel has neighbours.
+    let mut alphas = vec![0; (side + 2) * (side + 2)];
+    let place = |x: usize, y: usize| (y + 1) * (side + 2) + x + 1;
+    for y in 0..side {
+        for x in 0..side {
+            alphas[place(x, y)] = bytes[y * row + x * 4 + 3];
+        }
+    }
     let mut pixels = vec![0; width * height * 4];
     for y in 0..side {
         for x in 0..side {
-            let alpha = bytes[y * row + x * 4 + 3];
+            let at = place(x, y);
+            let near = [at, at - 1, at + 1, at - side - 2, at + side + 2];
+            let edge = near.into_iter().map(|at| alphas[at]).max().unwrap_or(0);
             let start = ((top + y) * width + left + x) * 4;
-            pixels[start..start + 4].copy_from_slice(&grey(alpha));
+            pixels[start..start + 4].copy_from_slice(&pixel(alphas[at], edge));
         }
     }
     Ok(pixels)
 }
 
-/// One pixel as blue, green, red and alpha. The colours are already weakened by the alpha.
-fn grey(alpha: u8) -> [u8; 4] {
-    let part = (u16::from(GREY) * u16::from(alpha) / 255) as u8;
-    [part, part, part, alpha]
+/// The icon over its edge, as blue, green, red and alpha. The colours are already weakened by the alpha.
+fn pixel(icon: u8, edge: u8) -> [u8; 4] {
+    let icon = u16::from(icon);
+    let edge = u16::from(edge) * EDGE / 255;
+    let grey = (GREY * icon / 255) as u8;
+    let alpha = icon + edge * (255 - icon) / 255;
+    [grey, grey, grey, alpha as u8]
 }
 
 #[cfg(test)]
@@ -360,11 +407,37 @@ mod tests {
 
     use super::*;
 
+    const DRAWN: [u8; 4] = [0xf2, 0xf2, 0xf2, 255];
+
     #[test]
-    fn a_pixel_is_as_strong_as_the_icon_there() {
-        assert_eq!(grey(0), [0; 4]);
-        assert_eq!(grey(255), [0xf2, 0xf2, 0xf2, 255]);
-        assert_eq!(grey(51), [48, 48, 48, 51]);
+    fn a_pixel_is_as_strong_as_the_icon_and_its_edge_there() {
+        assert_eq!(pixel(0, 0), [0; 4]);
+        assert_eq!(pixel(255, 255), DRAWN);
+        assert_eq!(pixel(0, 255), [0, 0, 0, 191]);
+        assert_eq!(pixel(51, 51), [48, 48, 48, 51 + 30]);
+    }
+
+    #[test]
+    fn a_thin_dark_edge_is_around_the_icon_and_nowhere_else() {
+        gio::resources_register_include!("qlyro.gresource").unwrap();
+        for (private, side) in [(false, 16), (true, 16), (false, 48), (true, 48)] {
+            let pixels = picture(private, side, side).unwrap();
+            let at = |x: usize, y: usize| &pixels[(y * side + x) * 4..][..4];
+            let mut dark = 0;
+            for y in 1..side - 1 {
+                for x in 1..side - 1 {
+                    let near = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)];
+                    if at(x, y) == DRAWN {
+                        assert!(near.iter().all(|pixel| pixel[3] >= 191));
+                    }
+                    if at(x, y)[0] == 0 && near.iter().all(|pixel| pixel[0] == 0) {
+                        assert_eq!(at(x, y)[3], 0);
+                    }
+                    dark += usize::from(at(x, y)[0] < 32 && at(x, y)[3] > 128);
+                }
+            }
+            assert!(dark > side, "{dark} dark pixels at {side}");
+        }
     }
 
     #[test]
@@ -373,9 +446,8 @@ mod tests {
         for private in [false, true] {
             let pixels = picture(private, 40, 24).unwrap();
             assert_eq!(pixels.len(), 40 * 24 * 4);
-            let drawn = |pixel: &[u8]| pixel[3] == 255;
             let at = |x: usize, y: usize| &pixels[(y * 40 + x) * 4..][..4];
-            assert!(pixels.chunks(4).any(drawn));
+            assert!(pixels.chunks(4).any(|pixel| pixel == DRAWN));
             for y in 0..24 {
                 for x in (0..8).chain(32..40) {
                     assert_eq!(at(x, y), [0; 4]);

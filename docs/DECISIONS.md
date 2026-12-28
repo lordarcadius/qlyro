@@ -7,13 +7,13 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **The icon is an old-style tray icon,** a small X11 window that the bar takes in. GNOME answers a click on the newer kind with a menu, and tells the app only about a double click. The old kind gets each click itself, and needs no GNOME extension of ours.
 - **On Wayland it goes through XWayland,** which the recorder needs anyway.
 - **The icon is always light grey, like the others in Ubuntu's bar.** GNOME names a colour for such icons, but with Ubuntu's theme it is dark grey, which cannot be seen on the bar. The bar is dark in all of Ubuntu's themes, the light ones too.
+- **A thin dark edge around the icon shows it on a light bar,** which a theme from elsewhere can bring. The app cannot ask for the bar's real colour, and GNOME's answer is wrong with Ubuntu's own theme. With the edge it does not have to know. On Ubuntu's bar the edge cannot be seen.
 - **The bar's background shows through the icon,** also under the mouse. The private icon shows while private mode is on.
 - **The icon comes back by itself.** GNOME takes the bar's icons away at each screen lock, and a bar can start after the app. The app waits for the next bar and never leaves the icon's window on the desktop.
+- **It also comes back after a crash of XWayland.** GNOME starts XWayland again at once. The app tries to connect every 2 seconds until it can, and writes one line to the log for each loss.
 - **The package no longer installs the three small one-colour icons.** Only the menu and the old bar icon took them from the system.
 - **Look at the bar in the virtual machine too.** Hidden sessions use GNOME's own theme and not Ubuntu's, so they did not show the dark grey icon.
-- **Known limits:**
-  - With a theme from elsewhere that makes the bar light, the icon is hard to see.
-  - If XWayland crashes in a Wayland session, the icon stays away until the app starts again. The shortcut still opens the popup.
+- **Known limit:** after a crash of XWayland, GNOME leaves an empty gap where the old icon was, and puts the new one beside it. The gap goes away at the next screen lock.
 
 ## 2026-12-28: Pasting into terminals on X11
 - **The app waits 100 ms after a terminal gets the keyboard back, and then looks again.** GNOME Terminal missed 6 of 25 pastes that came right after the popup closed. With the wait, 50 of 50 arrived. If you press a key or go to another app in that time, the paste waits or goes to that app, as before.

@@ -224,11 +224,12 @@ class Check(AppCheck):
         """Turns the part of GNOME that shows such icons on or off, as a screen lock does."""
         self.session.set("org.gnome.shell", "enabled-extensions", str([BAR] if on else []))
 
-    def icon(self):
-        """The bar icon with two pixels around it."""
+    def icon(self, moved=0):
+        """The bar icon with two pixels around it, or what is `moved` pixels left of its place."""
         path = self.session.path("screen.png")
         self.session.screenshot(path)
         x, y = BAR_ICON[self.session.kind]
+        x -= moved
         with Image.open(path) as image:
             icon = image.convert("RGB").crop((x - 10, y - 10, x + 10, y + 10))
         # It holds the time of the screenshot, which would make any two differ.
@@ -316,10 +317,33 @@ class Check(AppCheck):
         self.press("enter")
         self.report("a missing recorder is reported", self.told("Not copied"))
 
+    def crash(self):
+        """XWayland takes the recorder and the copier with it, so this has to be the last part."""
+        self.session.move(*OUTSIDE)
+        self.set(private=0)
+        time.sleep(1)
+        usual = self.icon()
+        self.set(private=1)
+        self.becomes(lambda: self.icon() != usual)
+        private = self.icon()
+        self.set(private=0)
+        self.becomes(lambda: self.icon() == usual)
+        self.session.kill("Xwayland")
+        self.set(private=1)
+        # GNOME keeps the place of the lost icon empty, and puts the new one beside it.
+        moved = 24
+        self.report("the icon comes back after a crash of XWayland, with private mode set in the meantime",
+                    private != usual and self.becomes(lambda: self.icon(moved) == private))
+        x, y = BAR_ICON[self.session.kind]
+        self.session.click(x - moved, y)
+        self.report("a click on that icon opens the popup", self.becomes(self.is_open))
+
     def run(self):
         for part in (self.setup, self.popup, self.pins, self.removing, self.clearing, self.shortcuts, self.previews,
                      self.bar, self.controls, self.themes, self.notifications):
             part()
+        if self.session.kind == "wayland":
+            self.crash()
 
     def speed(self, rounds=20):
         """From the key press to the first drawn picture of the popup."""
