@@ -15,6 +15,10 @@ Each settled choice and the reason for it. Dates are when it was decided.
   - With a theme from elsewhere that makes the bar light, the icon is hard to see.
   - If XWayland crashes in a Wayland session, the icon stays away until the app starts again. The shortcut still opens the popup.
 
+## 2026-12-28: Pasting into terminals on X11
+- **The app waits 100 ms after a terminal gets the keyboard back, and then looks again.** GNOME Terminal missed 6 of 25 pastes that came right after the popup closed. With the wait, 50 of 50 arrived. If you press a key or go to another app in that time, the paste waits or goes to that app, as before.
+- **It has to do with the keyboard, not with the clipboard.** With the terminal in front all the time, 25 of 25 pastes arrived right after a copy. Why GNOME Terminal misses the keys is not known.
+
 ## 2026-12-24: Stage 5, the package
 - **The package starts nothing.** The first start from the icon shows the setup, which adds the shortcuts and the start at login for that person.
 - **An upgrade restarts what runs, always as a service.** Opened from its icon, the app runs outside its service, so systemd alone would miss it and the old program would stay.

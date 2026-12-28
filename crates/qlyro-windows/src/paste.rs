@@ -45,6 +45,8 @@ const V: Keysym = 0x76;
 const MAX_LAYOUTS: usize = 4;
 const MAX_WAIT: Duration = Duration::from_secs(1);
 const LOOK_TIME: Duration = Duration::from_millis(5);
+/// GNOME Terminal can miss a shortcut that comes right after it gets the keyboard.
+const TERMINAL_WAIT: Duration = Duration::from_millis(100);
 
 pub fn is_terminal(program: &str) -> bool {
     TERMINALS.contains(&short_name(program).as_str())
@@ -54,16 +56,14 @@ impl Windows {
     /// Pastes into the app that gets the keyboard back. Returns false if no app gets it in time.
     pub fn paste(&self) -> Result<bool> {
         let end = Instant::now() + MAX_WAIT;
-        let program = loop {
-            if !self.holds_modifiers()?
-                && let Some(program) = self.focused_app()?
-            {
-                break program;
-            }
-            if Instant::now() > end {
-                return Ok(false);
-            }
-            sleep(LOOK_TIME);
+        let mut program = self.ready_app(end)?;
+        if program.as_deref().is_some_and(is_terminal) {
+            sleep(TERMINAL_WAIT);
+            // The person can press a key or go to another app meanwhile.
+            program = self.ready_app(end)?;
+        }
+        let Some(program) = program else {
+            return Ok(false);
         };
         self.press(if is_terminal(&program) {
             &[CTRL, SHIFT, V]
@@ -71,6 +71,21 @@ impl Windows {
             &[CTRL, V]
         })?;
         Ok(true)
+    }
+
+    /// Waits for an app that has the keyboard while no modifier is held.
+    fn ready_app(&self, end: Instant) -> Result<Option<String>> {
+        loop {
+            if !self.holds_modifiers()?
+                && let Some(program) = self.focused_app()?
+            {
+                return Ok(Some(program));
+            }
+            if Instant::now() > end {
+                return Ok(None);
+            }
+            sleep(LOOK_TIME);
+        }
     }
 
     /// A key that the person still holds would make another shortcut of ours.
