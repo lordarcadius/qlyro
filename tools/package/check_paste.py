@@ -15,7 +15,7 @@ CONTROLS = os.path.join(PROJECT, "tools/session/controls.py")
 FOCUSED = "import os, sys; sys.path.insert(0, '/tmp'); from controls import Controls; " \
           "print(Controls(os.environ['DBUS_SESSION_BUS_ADDRESS']).focused())"
 WRITE = "import os, sqlite3; db = sqlite3.connect(os.path.expanduser('~/.local/share/qlyro/history.db'), " \
-        "isolation_level='IMMEDIATE'); db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', ('paste', {})); db.commit()"
+        "isolation_level='IMMEDIATE'); db.executemany('INSERT OR REPLACE INTO settings VALUES (?, ?)', [('paste', {}), ('to_top', 0)]); db.commit()"
 SWITCH = "Paste an item when I choose it"
 SOURCES = "org.gnome.desktop.input-sources"
 # The icon moves to the left if GNOME shows the layout.

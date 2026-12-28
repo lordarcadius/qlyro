@@ -137,6 +137,8 @@ pub struct Settings {
     pub clear_every_minutes: u32,
     pub clear_after_reboot: bool,
     pub trim: bool,
+    /// Move an item to the top when the person copies it from Qlyro.
+    pub to_top: bool,
     pub private: bool,
     pub theme: Theme,
     /// Show a notification for each copy.
@@ -158,6 +160,7 @@ impl Default for Settings {
             clear_every_minutes: 0,
             clear_after_reboot: false,
             trim: false,
+            to_top: true,
             private: false,
             theme: Theme::System,
             notify: false,
@@ -444,6 +447,27 @@ impl Store {
         tx.commit()
     }
 
+    /// Moves an item to the top as if it was copied at `copied`, unless the settings say no.
+    ///
+    /// - Newer copies stay above it.
+    /// - Its pin, tags and formats stay.
+    pub fn move_to_top(&mut self, id: i64, copied: i64) -> Result<()> {
+        if !self.settings()?.to_top {
+            return Ok(());
+        }
+        let tx = self.db.transaction()?;
+        let item: Option<(i64, String)> = tx
+            .prepare_cached(&format!(
+                "SELECT copied, text FROM items WHERE id = ?1 AND copied < ?2 AND {NOT_REMOVED}"
+            ))?
+            .query_row([id, copied], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if let Some((before, text)) = item {
+            move_item(&tx, id, before, free_moment(&tx, copied)?, &text)?;
+        }
+        tx.commit()
+    }
+
     /// Replaces the text of an item, which keeps its place, pin and tags. Returns false when it is gone.
     ///
     /// - Its other formats go, because they hold the old text.
@@ -687,6 +711,7 @@ impl Store {
                 "clear_every_minutes" => settings.clear_every_minutes = number,
                 "clear_after_reboot" => settings.clear_after_reboot = value != 0,
                 "trim" => settings.trim = value != 0,
+                "to_top" => settings.to_top = value != 0,
                 "private" => settings.private = value != 0,
                 "theme" => {
                     settings.theme = match value {
@@ -728,6 +753,7 @@ impl Store {
             ("clear_every_minutes", settings.clear_every_minutes),
             ("clear_after_reboot", settings.clear_after_reboot.into()),
             ("trim", settings.trim.into()),
+            ("to_top", settings.to_top.into()),
             ("private", settings.private.into()),
             ("theme", settings.theme as u32),
             ("notify", settings.notify.into()),
@@ -1170,6 +1196,63 @@ mod tests {
         assert_eq!(texts(&store), ["one", "two"]);
         assert_eq!(store.formats(1).unwrap(), Some(newest));
         check_index(&store);
+    }
+
+    #[test]
+    fn an_item_copied_from_the_list_moves_to_the_top_with_all_it_has() {
+        let (_dir, mut store) = store();
+        let formats = vec![format(TEXT, "one"), format("text/html", "<i>one</i>")];
+        store.save(Clip::new(formats.clone()).unwrap(), 1).unwrap();
+        store.save(text("two"), 2).unwrap();
+        store.save(text("three"), 3).unwrap();
+        store.set_pinned(2, true).unwrap();
+        store.set_pinned(1, true).unwrap();
+        let tag = store.add_tag("tag").unwrap();
+        store.set_tag(1, tag, true).unwrap();
+
+        store.move_to_top(1, 9).unwrap();
+        assert_eq!(texts(&store), ["one", "three", "two"]);
+        assert_eq!(store.item(1).unwrap().unwrap().copied, 9);
+        assert_eq!(store.formats(1).unwrap(), Some(formats));
+        assert_eq!(store.tags_of(1).unwrap(), [tag]);
+        let pinned: Vec<i64> = store.pinned().unwrap().iter().map(|i| i.id).collect();
+        assert_eq!(pinned, [2, 1]);
+        check_index(&store);
+        check_totals(&store);
+    }
+
+    #[test]
+    fn an_item_copied_from_the_list_stays_below_newer_copies() {
+        let (_dir, mut store) = store();
+        for (copied, value) in [(1, "one"), (2, "two"), (5, "same moment"), (8, "newer")] {
+            store.save(text(value), copied).unwrap();
+        }
+        store.move_to_top(1, 5).unwrap();
+        assert_eq!(texts(&store), ["newer", "one", "same moment", "two"]);
+        store.move_to_top(4, 7).unwrap();
+        assert_eq!(store.item(4).unwrap().unwrap().copied, 8);
+        check_index(&store);
+    }
+
+    #[test]
+    fn nothing_moves_to_the_top_when_it_is_gone_or_the_setting_is_off() {
+        let (_dir, mut store) = store();
+        for (copied, value) in [(1, "one"), (2, "two"), (3, "three")] {
+            store.save(text(value), copied).unwrap();
+        }
+        store.remove(1).unwrap();
+        store.move_to_top(1, 8).unwrap();
+        store.move_to_top(99, 8).unwrap();
+        store.undo_remove().unwrap();
+        assert_eq!(texts(&store), ["three", "two", "one"]);
+
+        let off = Settings {
+            to_top: false,
+            ..Settings::default()
+        };
+        store.save_settings(&off).unwrap();
+        store.move_to_top(1, 9).unwrap();
+        assert_eq!(texts(&store), ["three", "two", "one"]);
     }
 
     #[test]
@@ -1679,6 +1762,7 @@ mod tests {
             clear_every_minutes: 10,
             clear_after_reboot: true,
             trim: true,
+            to_top: false,
             private: true,
             theme: Theme::Dark,
             notify: true,

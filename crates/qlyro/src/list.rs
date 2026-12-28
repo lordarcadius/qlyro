@@ -211,6 +211,7 @@ impl List {
 
     /// Replaces only the rows that differ, so that the others stay in place.
     pub fn show(&self, rows: Vec<Row>, select: Select) {
+        let at_top = self.widget.vadjustment().value() == 0.0;
         let place = self.selection.selected();
         let was = self.rows.borrow().get(place as usize).cloned();
         let changes = differences(&self.rows.borrow(), &rows);
@@ -240,6 +241,9 @@ impl List {
         self.selection.set_selected(at);
         if select != Select::Same {
             self.scroll_to(if at > ROWS_IN_VIEW { at } else { 0 });
+        } else if at_top {
+            // GTK keeps the first row in view where it is, so a new one above it would stay hidden.
+            self.scroll_to(0);
         }
     }
 

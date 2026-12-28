@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use qlyro_core::{HISTORY_FILE, Item, Scope, Settings, data_folder};
+use qlyro_core::{HISTORY_FILE, Item, Scope, Settings, data_folder, now_micros};
 use qlyro_windows::{Windows, can_paste_on_wayland};
 
 use crate::bar::{Bar, Choice};
@@ -62,6 +62,8 @@ pub struct App {
     version: Cell<i64>,
     /// When the newest item was copied. It starts high, because old copies are no news.
     newest: Cell<Option<i64>>,
+    /// When the app itself last moved an item to the top, which is no news either.
+    moved: Cell<Option<i64>>,
     removed: RefCell<Removed>,
     /// The number of the message that shows, or showed last.
     said: Cell<u64>,
@@ -136,6 +138,7 @@ impl App {
             setup_done: Cell::new(false),
             version: Cell::new(0),
             newest: Cell::new(Some(i64::MAX)),
+            moved: Cell::new(None),
             removed: RefCell::default(),
             said: Cell::default(),
             paster: RefCell::default(),
@@ -382,7 +385,7 @@ impl App {
         let before = self.newest.replace(copied);
         if let Some(item) = newest
             && settings.notify
-            && copied > before
+            && copied > before.max(self.moved.get())
             && current == Some(item.id)
         {
             self.notifier().show("Copied", &line(item), false);
@@ -433,9 +436,11 @@ impl App {
             if crate::on_wayland() {
                 return app.choose_on_wayland(id, plain).await;
             }
+            let asked = now_micros();
             if !app.copy_now(id, plain).await {
                 return;
             }
+            app.move_to_top(id, asked);
             let pastes = |reader: &mut Reader| Ok(reader.store.settings()?.paste);
             if app.reader.run(pastes).await == Some(true) {
                 let paste = || Windows::connect()?.paste();
@@ -453,13 +458,17 @@ impl App {
     }
 
     /// An app on Wayland sees the held keys only while it has the keyboard, so the popup closes after them.
-    async fn choose_on_wayland(&self, id: i64, plain: bool) {
+    async fn choose_on_wayland(self: &Rc<Self>, id: i64, plain: bool) {
+        let asked = now_micros();
         let copied = self.copy_now(id, plain).await;
         let paster = self.paster.borrow().clone();
         let mut keys_are_up = true;
         if self.popup().is_open() {
             keys_are_up = self.popup().wait_for_keys().await;
             self.popup().close();
+        }
+        if copied {
+            self.move_to_top(id, asked);
         }
         if let Some(paster) = paster
             && copied
@@ -474,6 +483,21 @@ impl App {
         let copied = self.writer.run(move |writer| writer.copy(id, plain)).await;
         self.tell_if_not_copied(copied);
         copied == Some(Copied::Yes)
+    }
+
+    /// Moves an item that the person copied from a list, if they want that.
+    ///
+    /// - `asked` is a moment before the copy, so that anything copied since then stays above.
+    /// - It returns at once, because a paste must not wait for it.
+    pub fn move_to_top(self: &Rc<Self>, id: i64, asked: i64) {
+        self.moved.set(Some(asked));
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            app.writer
+                .run(move |writer| Ok(writer.store.move_to_top(id, asked)?))
+                .await;
+            app.look_for_changes();
+        });
     }
 
     /// Changes the settings, and lets the recorder know.

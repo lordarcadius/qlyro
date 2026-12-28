@@ -11,14 +11,15 @@ from app_check import (DARK, HERE, KEY_FOLDER, LIGHT, MEDIA_KEYS, REACTION, TEXT
 from controls import Controls
 from session import RIGHT, wait_for
 
-# Below the text of a short item, the first row of the list, and the slider and the end of its scroll bar.
-DETAIL, FIRST_ROW, SLIDER, LIST_END = (1200, 700), (838, 283), (1011, 285), (1011, 830)
+# Below the text of a short item, the first two rows of the list, and the slider and the end of its scroll bar.
+DETAIL, FIRST_ROW, SECOND_ROW, SLIDER, LIST_END = (1200, 700), (838, 283), (838, 330), (1011, 285), (1011, 830)
 LAST_ROW = (838, 786)
 OLDEST = "the very first copy"
 SWITCHES = {
     "Show a notification for each copy": "notify",
     "Clear after a restart": "clear_after_reboot",
     "Remove spaces around copied text": "trim",
+    "Move an item to the top when I copy it": "to_top",
     "Private mode": "private",
 }
 # Copies its first argument once it has the focus, and tells the window's class to GNOME.
@@ -147,23 +148,30 @@ class Check(AppCheck):
         self.press("shift+enter")
         self.report("Shift Enter copies only the plain text", self.holds("budget for friday", True))
         self.press("esc")
-        self.session.click(*FIRST_ROW)
+        time.sleep(0.4)
+        self.session.click(*SECOND_ROW)
         self.use("Copy")
         self.report("a click chooses an item, and the Copy button copies it",
                     self.details("a copy while it is open") and self.holds("a copy while it is open"))
+        self.report("the copied item goes to the top and stays chosen",
+                    self.becomes(lambda: self.items()[1][:2] == ["a copy while it is open", "budget for friday"])
+                    and self.details("a copy while it is open"))
         self.press("ctrl+f", "delete")
         gone = self.becomes(lambda: "a copy while it is open" not in self.items()[1])
         self.press("ctrl+z")
         self.report("Delete removes an item, and Ctrl Z brings it back",
                     gone and self.becomes(lambda: self.items()[1][0] == "a copy while it is open"))
-        self.newest_is("a copy while it is open")
+        time.sleep(0.4)
+        self.session.click(*FIRST_ROW)
+        self.report("a new first row comes into view", self.details("a copy while it is open"))
         self.press("delete")
-        gone = self.becomes(lambda: "a copy while it is open" not in self.items()[1])
+        gone = self.becomes(lambda: "a copy while it is open" not in self.items()[1]) and self.details("budget for friday")
         self.press("enter")
         copied = self.becomes(lambda: "Copied" in [control["name"] for control in self.controls.all()])
         self.press("ctrl+z")
         self.report("Ctrl Z brings it back also after another message",
-                    gone and copied and self.becomes(lambda: self.items()[1][0] == "a copy while it is open"))
+                    gone and copied and self.becomes(
+                        lambda: self.items()[1][:2] == ["budget for friday", "a copy while it is open"]))
         self.search("friday")
         self.press("ctrl+p")
         self.becomes(lambda: self.items()[0] == ["budget for friday"])
@@ -244,9 +252,12 @@ class Check(AppCheck):
         self.press("enter")
         self.becomes(lambda: self.tags_of("call the plumber") == ["home"])
         sql = "SELECT id, copied, pinned, tags FROM items WHERE text = ?"
-        before = self.db.execute(sql, ("call the plumber",)).fetchone()
+        read = lambda text: self.db.execute(sql, (text,)).fetchone()
+        old = read("call the plumber")
         self.press("enter")
         self.holds("call the plumber")
+        self.becomes(lambda: read("call the plumber") != old)
+        before = read("call the plumber")
         self.show()
         self.press("ctrl+e")
         time.sleep(0.4)
@@ -260,10 +271,11 @@ class Check(AppCheck):
         self.press("ctrl+a")
         self.type("ring the electrician")
         self.press("ctrl+s")
-        after = lambda: self.db.execute(sql, ("ring the electrician",)).fetchone()
+        edited = self.becomes(lambda: read("ring the electrician") == before)
+        copied = self.holds("ring the electrician")
+        self.report("the clipboard gets the new text", copied)
         self.report("an edited item keeps its place, pin and tag",
-                    before[2] is not None and before[3] == 1 and self.becomes(lambda: after() == before))
-        self.report("the clipboard gets the new text", self.holds("ring the electrician"))
+                    before[2] is not None and before[3] == 1 and edited and read("ring the electrician") == before)
         self.show()
         self.search("call")
         nothing = self.says("Nothing found")

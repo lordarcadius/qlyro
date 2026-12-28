@@ -197,6 +197,12 @@ impl SettingsPage {
             |settings| settings.trim,
             |settings, on| settings.trim = on,
         );
+        self.toggle(
+            "Move an item to the top when I copy it",
+            "",
+            |settings| settings.to_top,
+            |settings, on| settings.to_top = on,
+        );
 
         self.heading("Privacy");
         self.toggle(

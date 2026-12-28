@@ -2,6 +2,15 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-28: An item that is copied from Qlyro moves to the top
+- **This goes for each copy from the popup and the main window,** also as plain text and with auto-paste. Vipul asked for it. The list is called Recent, and a repeated copy in an app moves to the top too. The limits also no longer remove an item first that is in use.
+- **A switch in Settings turns it off:** "Move an item to the top when I copy it". It is on by default, also for a history from before.
+- **Pinned items keep their order in the popup.** In the window's list of all items they move up like the others, because that list goes by time.
+- **The shortcuts for the next and the previous item never change the order.** They go through the list step by step, and would only swap the same two items if each step moved one.
+- **Editing the item on the clipboard and undo do not move it either.** Only a copy that you choose does.
+- **The item moves after the copy, and neither the popup nor a paste waits for it.** It takes less than 1 ms for a short text, and 0.13 s for the most text that the search covers, 256 KB. Anything copied in the meantime stays above it.
+- **The window's list stays at the top when it is there.** A new first row was hidden just above the view before, also after a new copy or an undo.
+
 ## 2026-12-28: One click on the bar icon opens the popup
 - **The bar icon has no menu any more.** Vipul asked for it: the click should open the same popup as the shortcut, not a small menu. A second click closes the popup. A right click opens Settings, which only the menu had before.
 - **The icon is an old-style tray icon,** a small X11 window that the bar takes in. GNOME answers a click on the newer kind with a menu, and tells the app only about a double click. The old kind gets each click itself, and needs no GNOME extension of ours.
@@ -88,7 +97,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 
 ## 2026-12-24: Stage 2, bar icon and popup
 - **Only the recorder puts items on the clipboard.** The app asks it over a socket. A Wayland app can write to the clipboard only while its window has the focus, and the popup closes at that moment.
-- **Copying an old item leaves it at its place in the list.** Clipboard Indicator does the same by default. The item on the clipboard is marked "now".
+- **Copying an old item leaves it at its place in the list.** Clipboard Indicator does the same by default. Replaced on 2026-12-28 by the move to the top, see above. The item on the clipboard is marked "now".
 - **Pinned items do not count for the limits,** and no kind of clear removes them.
 - **Removing is undoable for 10 seconds.** Removed items are hidden at once and deleted for good after that, or at the next start, so a crash never brings them back.
 - **The popup closes 300 ms after it loses the focus, not at once.** On X11 any global shortcut takes the focus for as long as its keys are down.

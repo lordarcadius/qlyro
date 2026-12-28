@@ -10,7 +10,7 @@
 **Recording**
 - 1 Text, rich text, images and files, kept in their original formats.
 - 2 Every copy saved, including fast ones made back to back.
-- 3 Duplicates move to the top. 4 Limits by count and size, plus auto-clear on a timer or at restart.
+- 3 Duplicates move to the top, and so does an item that you copy from Qlyro. You can turn the second off. 4 Limits by count and size, plus auto-clear on a timer or at restart.
 - 5 Skip passwords marked by password managers. 6 Private mode. 7 Ignore chosen apps. 8 Option to trim spaces.
 
 **Search**

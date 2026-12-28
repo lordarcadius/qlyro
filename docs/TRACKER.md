@@ -23,7 +23,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 |---|---|---|---|---|---|
 | 1 | Text, rich text, images and files in original formats | done | pass | pass | `saves_every_format_unchanged`, `leaves_out_names_that_only_work_inside_one_app`, real apps, `LibreOffice Writer gets its older copy back` |
 | 2 | Every copy saved, including fast ones | done | pass | pass | `saves_50_copies_made_20_ms_apart`, `saves_a_small_copy_made_during_a_100_mb_copy`, real apps |
-| 3 | Duplicates move to the top | done | pass | pass | `a_repeated_copy_moves_to_the_top_with_its_newest_formats`, real apps |
+| 3 | Duplicates and items copied from Qlyro move to the top | done | pass | pass | `a_repeated_copy_moves_to_the_top_with_its_newest_formats`, real apps, the three tests of `move_to_top` in `store.rs`, `a copied item goes to the top`, `a copied item keeps its place when the setting is off` and `these two shortcuts leave the order alone` of `check_popup.py`, `the copied item goes to the top and stays chosen` and `a new first row comes into view` of `check_window.py` |
 | 4 | Limits by count and size, auto-clear on a timer or at restart | done | pass | pass | limit and clear tests in `store.rs`, `skips_a_copy_over_the_size_limit`, `saves_the_next_copy_after_one_over_the_size_limit`, `a_cleared_copy_returns_only_when_it_is_copied_again`, timed clear with gedit |
 | 5 | Skip passwords marked by password managers | done | pass | pass | the three `never_saves_a_password` tests, `a_slow_older_copy_changes_nothing_about_a_newer_secret`, real apps |
 | 6 | Private mode | done | pass | pass | `saves_nothing_in_private_mode`, `private_mode_counts_from_the_moment_of_the_copy`, `a_leftover_picture_can_be_any_format_of_the_copy`, real apps |

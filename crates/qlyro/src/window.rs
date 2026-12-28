@@ -525,7 +525,9 @@ impl Window {
             return;
         };
         glib::spawn_future_local(async move {
+            let asked = now_micros();
             if app.copy_now(id, plain).await {
+                app.move_to_top(id, asked);
                 window.with_app(|app| app.say("Copied"));
             }
         });
