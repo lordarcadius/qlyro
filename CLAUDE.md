@@ -22,7 +22,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - App on both sessions, about two minutes: `cargo build && python3 tools/session/check_popup.py`. It takes `x11` and `wayland` too. The path of a large history, made with `cargo bench -p qlyro-core --bench history -- /path/100k.db`, times the popup with it instead (needs `cargo build --release`).
 - Main window on both sessions, about four minutes: `cargo build && python3 tools/session/check_window.py`. It takes `x11` and `wayland` too. `app_check.py` holds what it shares with the popup check, and `controls.py` reads the window through the accessibility service.
 - Pasting into real apps, about two minutes: `cargo build && python3 tools/session/check_paste.py`. It needs gedit, GNOME Terminal, Chrome, VS Code and LibreOffice.
-- Package: `cargo deb -p qlyro`, with `cargo install cargo-deb`. The file is in `target/debian`.
+- Package: `cargo deb -p qlyro`, with `cargo install cargo-deb`. The file is in `target/debian`. To install it, copy it to `/tmp` and give `sudo apt install` that path. From the home folder, which `apt`'s own user cannot read, it prints a note about a download "unsandboxed as root".
 - Install, upgrade and removal in a virtual machine, about five minutes: `python3 tools/package/check_package.py`. The first run takes about ten minutes more and 9 GB in `target/vm`. It needs `qemu-system-x86`, `genisoimage` and access to `/dev/kvm`.
 - Pasting on Wayland, in the virtual machine, about half an hour: `python3 tools/package/check_paste.py`. The first run adds Chrome, VS Code and LibreOffice to a second disk.
 - Start at login and restart after a crash: `python3 tools/session/check_login.py`
