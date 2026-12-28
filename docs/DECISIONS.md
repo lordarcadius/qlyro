@@ -2,6 +2,19 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-28: One click on the bar icon opens the popup
+- **The bar icon has no menu any more.** Vipul asked for it: the click should open the same popup as the shortcut, not a small menu. A second click closes the popup. A right click opens Settings, which only the menu had before.
+- **The icon is an old-style tray icon,** a small X11 window that the bar takes in. GNOME answers a click on the newer kind with a menu, and tells the app only about a double click. The old kind gets each click itself, and needs no GNOME extension of ours.
+- **On Wayland it goes through XWayland,** which the recorder needs anyway.
+- **The icon is always light grey, like the others in Ubuntu's bar.** GNOME names a colour for such icons, but with Ubuntu's theme it is dark grey, which cannot be seen on the bar. The bar is dark in all of Ubuntu's themes, the light ones too.
+- **The bar's background shows through the icon,** also under the mouse. The private icon shows while private mode is on.
+- **The icon comes back by itself.** GNOME takes the bar's icons away at each screen lock, and a bar can start after the app. The app waits for the next bar and never leaves the icon's window on the desktop.
+- **The package no longer installs the three small one-colour icons.** Only the menu and the old bar icon took them from the system.
+- **Look at the bar in the virtual machine too.** Hidden sessions use GNOME's own theme and not Ubuntu's, so they did not show the dark grey icon.
+- **Known limits:**
+  - With a theme from elsewhere that makes the bar light, the icon is hard to see.
+  - If XWayland crashes in a Wayland session, the icon stays away until the app starts again. The shortcut still opens the popup.
+
 ## 2026-12-24: Stage 5, the package
 - **The package starts nothing.** The first start from the icon shows the setup, which adds the shortcuts and the start at login for that person.
 - **An upgrade restarts what runs, always as a service.** Opened from its icon, the app runs outside its service, so systemd alone would miss it and the old program would stay.
@@ -35,7 +48,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **LibreOffice adds a format with its process number to each copy.** If the clipboard has it, LibreOffice pastes its own last copy, whatever the content is. So an older copy brought back into the same LibreOffice pasted the newest one, on X11 and Wayland. Without this format it pastes the right one, with its formatting.
 
 ## 2026-12-24: Stage 4, auto-paste on X11
-- **Pasting is a setting that is off at first,** like "Paste on select" in Clipboard Indicator. It counts for the popup and the bar menu. The Copy button of the window never pastes, because the window stays in front.
+- **Pasting is a setting that is off at first,** like "Paste on select" in Clipboard Indicator. It counts for the popup. The Copy button of the window never pastes, because the window stays in front.
 - **The app presses the keys itself, through XTEST,** which X11 allows to every program. No admin rights are needed.
 - **It pastes only when a real app has the keyboard.** For a moment after the popup closes, the X server gives the keyboard to the background. Keys sent then were lost in 5 of 110 pastes. With that moment left out, 200 of 200 arrived.
 - **It waits until Shift, Ctrl, Alt, AltGr and Super are up,** because a held key would make another shortcut out of ours. If that or an app takes longer than a second, the item is only copied.
@@ -60,7 +73,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **A copy is judged on a thread of its own.** Asking other programs can take long, and the clipboard thread never waits.
 - **Without a free file watcher, the app looks for changes once a second.** All programs of a person share 128 of them, and 69 were in use on this PC in normal work.
 - **The text cursor of the window's text is never hidden.** GTK 4.6 can abort the whole app when it is hidden while it blinks.
-- **On Wayland the open window appears anew when it is chosen in the bar menu.** GNOME raises an existing window only for a click that it knows about.
+- **On Wayland the open window appears anew when a right click on the bar icon asks for it.** GNOME raises an existing window only for a click that it knows about.
 - **Known limits:**
   - On Wayland, apps that neither the accessibility service nor XWayland names cannot be ignored. Chrome and VS Code are such apps when they run as Wayland apps. On X11 every app can be ignored.
   - If the accessibility service does not answer, copies from ignored Wayland apps are saved. The settings page says so.
@@ -131,7 +144,7 @@ Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only
 - **Use GTK's CPU renderer (`GSK_RENDERER=cairo`) for the popup.** With the default GPU renderer, GTK sometimes never sent the picture, so the popup stayed invisible (6 of 80 opens in one run). With the CPU renderer, every open worked: 260 on Wayland in the first test, then 100 on each session with clicks and typing in another app before each open.
 - **Draw the popup inside a transparent, maximised window.** A Wayland app cannot place its own window. This gives a centred popup on both sessions.
 - **Skip a copy when `x-kde-passwordManagerHint` is present, whatever its value.** The mark is visible through XWayland. Its value could not be tested, because the GTK 4 test app cannot send it.
-- **Show recent items in the bar menu.** One click opens it and one click copies. It uses the tray support that Ubuntu ships.
+- **Show recent items in the bar menu.** One click opens it and one click copies. It uses the tray support that Ubuntu ships. Replaced on 2026-12-28 by the popup, see above.
 - **Never use a format name as a file name.** LibreOffice's names are too long and contain special characters.
 
 ## 2026-12-23: Scope and approach

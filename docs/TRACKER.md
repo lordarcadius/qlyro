@@ -37,7 +37,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 
 | No. | Feature | Status | X11 | Wayland | Proved by |
 |---|---|---|---|---|---|
-| 11 | Bar menu with recent items, click to copy | done | pass | pass | `the bar menu opens the popup`, `a click in the bar menu copies an item` |
+| 11 | Bar icon: a click opens the popup, a right click opens Settings | done | pass | pass | `a click on the bar icon opens the popup, ready for typing`, `a second click closes it, and it stays closed`, `the bar icon shows private mode`, `the bar icon has no box around it under the mouse`, `the icon comes back with the bar, and is nowhere without it`, `the icon comes when the app starts before the bar`, and `a right click on the bar icon opens the settings for the keyboard` of `check_window.py` |
 | 12 | Centred popup with search | done | pass | pass | `the popup takes typing at once`, `a mistyped search finds the item`, `a click outside closes the popup`, speed run |
 | 13 | Shortcuts: open, next, previous, clear, private mode | done | pass | pass | the shortcut checks, `setup adds five shortcuts and keeps the person's own`, `holding the shortcut opens or closes the popup once` |
 | 14 | Pin | done | pass | pass | `Ctrl P pins an item`, `a pinned item outlives the limit`, `clear leaves the pinned items`, pin tests in `store.rs` |
@@ -70,7 +70,9 @@ The names are the checks of `tools/session/check_window.py`, which uses the wind
 |---|---|---|---|---|---|
 | 27 | Auto-paste, with the right shortcut in terminals | done | pass | pass | `tools/session/check_paste.py` on X11 and `tools/package/check_paste.py` on Wayland, both with gedit, GNOME Terminal, Chrome, VS Code and LibreOffice Writer and with other layouts. `finds_the_key_in_the_layout_in_use`, `knows_if_the_usual_key_types_v`, `knows_two_commands`, `obeys_only_the_person_at_the_screen`, `on_wayland_it_answers_once_gnome_took_a_picked_item_over` |
 
-On Wayland, each of these runs of 100 pastes, with two items in turn, arrived in full: gedit and GNOME Terminal, both from the popup and the bar menu, and an app that does not name itself, from the popup. On a machine with twice as much work as processors, 80 of 80 arrived in GNOME Terminal.
+On Wayland, each of these runs of 100 pastes, with two items in turn, arrived in full: gedit and GNOME Terminal, both from the popup and the bar menu of that time, and an app that does not name itself, from the popup. On a machine with twice as much work as processors, 80 of 80 arrived in GNOME Terminal.
+
+On 2026-12-28 the bar icon got the popup in place of its menu. From there, 20 of 20 pastes arrived in gedit and 20 of 20 in GNOME Terminal on Wayland, and 10 of 10 in gedit on X11, in the virtual machine. The layouts of `check_paste.py` passed too. Its whole run of half an hour was not repeated.
 
 ## Stage 5, the package
 

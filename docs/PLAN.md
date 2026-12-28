@@ -17,7 +17,7 @@
 - 9 Instant search that also finds near words when you mistype. 10 Case-sensitive and regex options.
 
 **Bar icon and popup**
-- 11 One click on the bar icon shows recent items. Click one to copy it.
+- 11 One click on the bar icon opens the popup. A right click opens Settings.
 - 12 Centred popup with search. 13 Shortcuts for open, next, previous, clear and private mode.
 - 14 Pin. 15 Delete and clear, with confirm and undo. 16 Image and text preview. 17 Copy as plain text.
 - 18 Full keyboard control. 19 Light and dark themes. 20 Optional notifications. 21 First-run setup and start at login.
@@ -46,9 +46,9 @@
 
 ## Tech stack
 - **Language and UI:** Rust with GTK4 (`gtk4-rs`), which runs natively on X11 and Wayland, with own styling.
-- **Recording:** `x11rb`, event-driven, no polling. It connects directly on X11 and through XWayland on Wayland.
+- **Recording and bar icon:** `x11rb`, event-driven, no polling. It connects directly on X11 and through XWayland on Wayland.
 - **Storage and search:** SQLite (`rusqlite`, bundled) with its FTS5 index, plus our own typo matching.
-- **Others:** `image` for thumbnails, `ksni` for the bar icon, XTEST for pasting on X11, `evdev` in the Wayland paste helper, `cargo-deb` for the `.deb`.
+- **Others:** `image` for thumbnails, XTEST for pasting on X11, `evdev` in the Wayland paste helper, `cargo-deb` for the `.deb`.
 - **Shortcuts and login start:** GNOME custom shortcuts and a systemd user service.
 
 ## Structure

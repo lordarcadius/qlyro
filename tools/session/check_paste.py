@@ -48,9 +48,9 @@ class Check(AppCheck):
         self.save(WORDS)
         self.save("another item")
 
-    def choose(self):
+    def choose(self, open_popup=None):
         self.place()
-        self.open()
+        (open_popup or self.open)()
         self.press("down", "enter")
         self.closes()
         time.sleep(0.6)
@@ -90,11 +90,8 @@ class Check(AppCheck):
         time.sleep(0.4)
         self.report("Shift Enter pastes as soon as Shift is up", self.text_becomes("x" + WORDS * 2))
         self.press("ctrl+end")
-        self.place()
-        # The first line opens the popup.
-        self.choose_in_bar(3)
-        time.sleep(0.6)
-        self.report("a click in the bar menu pastes", self.text_becomes("x" + WORDS * 3))
+        self.choose(self.open_from_bar)
+        self.report("the popup of the bar icon pastes", self.text_becomes("x" + WORDS * 3))
         self.set(paste=0)
         self.press("ctrl+end")
         self.choose()

@@ -17,6 +17,7 @@
     <file alias="qlyro-private-symbolic.svg">icons/qlyro-private-symbolic.svg</file>
     <file alias="qlyro-rich-symbolic.svg">icons/qlyro-rich-symbolic.svg</file>
     <file alias="qlyro-search-symbolic.svg">icons/qlyro-search-symbolic.svg</file>
+    <file alias="qlyro-symbolic.svg">icons/qlyro-symbolic.svg</file>
     <file alias="qlyro-tag-symbolic.svg">icons/qlyro-tag-symbolic.svg</file>
     <file alias="qlyro-text-symbolic.svg">icons/qlyro-text-symbolic.svg</file>
   </gresource>

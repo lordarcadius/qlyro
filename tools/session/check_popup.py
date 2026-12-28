@@ -7,14 +7,18 @@ import os
 import re
 import sqlite3
 import statistics
+import subprocess
 import sys
 import time
 
-from app_check import DARK, KEY_FOLDER, LIGHT, MEDIA_KEYS, REACTION, TEXT, AppCheck, chosen_kinds, picture, run
+from PIL import Image
+
+from app_check import BAR_ICON, DARK, KEY_FOLDER, LIGHT, MEDIA_KEYS, REACTION, TEXT, AppCheck, chosen_kinds, picture, run
 from session import wait_for
 
 # Inside the search field of the popup, and outside of the popup.
 PANEL, OUTSIDE = (1000, 290), (300, 900)
+BAR = "ubuntu-appindicators@ubuntu.com"
 
 
 class Check(AppCheck):
@@ -165,18 +169,79 @@ class Check(AppCheck):
         self.report(f"a preview of 107 MB of text does not block the popup ({took:.1f} s)", closed and took < 1.5)
 
     def bar(self):
-        for text in ("for the bar", "under_scores_here", "last one"):
+        for text in ("for the bar", "last one"):
             self.save(text)
-        time.sleep(0.5)
-        self.choose_in_bar(1)
-        opened = self.becomes(self.is_open)
+        self.open_from_bar()
         self.type("bar")
         time.sleep(0.3)
         self.press("enter")
-        self.report("the bar menu opens the popup, ready for typing", opened and self.holds("for the bar"))
-        # Open Qlyro, one pinned item, then the recent ones.
-        self.choose_in_bar(4)
-        self.report("a click in the bar menu copies an item", self.holds("under_scores_here"))
+        self.report("a click on the bar icon opens the popup, ready for typing", self.holds("for the bar"))
+        self.open_from_bar()
+        time.sleep(0.5)
+        self.click_bar_icon()
+        closed = self.closes()
+        time.sleep(1)
+        self.report("a second click closes it, and it stays closed", closed and not self.is_open())
+
+        self.session.move(*OUTSIDE)
+        time.sleep(0.3)
+        usual = self.icon()
+        self.set(private=1)
+        changed = self.becomes(lambda: self.icon() != usual)
+        self.set(private=0)
+        self.report("the bar icon shows private mode", changed and self.becomes(lambda: self.icon() == usual))
+        self.session.move(*BAR_ICON[self.session.kind])
+        time.sleep(0.3)
+        hovered = self.icon()
+        # The first place is just outside of the icon, and the others are its corners.
+        beside, *corners = [hovered.getpixel(at) for at in ((0, 2), (2, 2), (17, 2), (2, 17), (17, 17))]
+        self.report("the bar icon has no box around it under the mouse",
+                    beside != usual.getpixel((0, 2)) and corners == [beside] * 4)
+        self.session.move(*OUTSIDE)
+
+        in_bar = self.has_icon() and self.icon_windows()
+        self.show_bar(False)
+        gone = self.becomes(lambda: not self.has_icon()) and not self.icon_windows()
+        self.show_bar(True)
+        self.report("the icon comes back with the bar, and is nowhere without it",
+                    in_bar and gone and self.becomes(self.has_icon))
+        self.open_from_bar()
+        self.press("esc")
+        self.closes()
+        self.show_bar(False)
+        self.session.stop(self.app)
+        os.remove(self.session.path("app.log"))
+        self.start("--background")
+        time.sleep(1.5)
+        alone = not self.has_icon() and not self.icon_windows()
+        self.show_bar(True)
+        self.report("the icon comes when the app starts before the bar", alone and self.becomes(self.has_icon))
+        self.open_from_bar()
+        self.press("esc")
+        self.closes()
+
+    def show_bar(self, on):
+        """Turns the part of GNOME that shows such icons on or off, as a screen lock does."""
+        self.session.set("org.gnome.shell", "enabled-extensions", str([BAR] if on else []))
+
+    def icon(self):
+        """The bar icon with two pixels around it."""
+        path = self.session.path("screen.png")
+        self.session.screenshot(path)
+        x, y = BAR_ICON[self.session.kind]
+        with Image.open(path) as image:
+            icon = image.convert("RGB").crop((x - 10, y - 10, x + 10, y + 10))
+        # It holds the time of the screenshot, which would make any two differ.
+        icon.info.clear()
+        return icon
+
+    def has_icon(self):
+        return max(self.icon().convert("L").getdata()) > 200
+
+    def icon_windows(self):
+        command = ["xwininfo", "-root", "-tree"]
+        windows = subprocess.run(command, env=self.session.env, capture_output=True, text=True, check=True).stdout
+        return [line for line in windows.splitlines() if '("qlyro" "Qlyro")' in line]
 
     def controls(self):
         """Reaches every button of the popup with the Tab key."""

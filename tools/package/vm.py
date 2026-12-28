@@ -203,13 +203,13 @@ class Machine:
         for letter in text:
             self.keys(KEYS["space"] if letter == " " else letter)
 
-    def click(self, x, y):
+    def click(self, x, y, button="left"):
         place = [{"type": "abs", "data": {"axis": axis, "value": at * 0x7FFF // size}}
                  for axis, at, size in (("x", x, 1920), ("y", y, 1080))]
         self._tell("input-send-event", events=place)
         for down in (True, False):
             time.sleep(0.1)
-            self._tell("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": "left"}}])
+            self._tell("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": button}}])
 
     def screenshot(self, path):
         raw = self.folder + "/screen.ppm"

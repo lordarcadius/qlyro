@@ -85,10 +85,10 @@ class PasteCheck(Check):
         self.press(*["down"] * place, "enter")
         self.wait(0.8)
 
-    def choose_in_bar(self, place=1, icon=ICON):
+    def choose_from_icon(self, place=1, icon=ICON):
         self.machine.click(icon, 13)
         self.wait(0.8)
-        self.press("down", "down", *["down"] * place, "enter")
+        self.press(*["down"] * place, "enter")
         self.wait(1)
 
     def choose_with_shift(self, place=1, seconds=0.4):
@@ -155,10 +155,7 @@ class PasteCheck(Check):
         self.place()
         self.choose()
         self.report("and nothing is pasted", self.has())
-        self.machine.click(ICON, 13)
-        time.sleep(0.8)
-        # Settings is the last line of the menu, and the arrow keys stop there.
-        self.press(*["down"] * 30, "enter")
+        self.machine.click(ICON, 13, "right")
         time.sleep(2)
         for _ in range(40):
             self.press("tab")
@@ -202,7 +199,7 @@ class PasteCheck(Check):
     def ways(self):
         self.app(GEDIT)
         self.pastes("the popup pastes into gedit, 100 times", 100)
-        self.pastes("the bar menu pastes into gedit, 100 times", 100, self.choose_in_bar)
+        self.pastes("the bar icon pastes into gedit, 100 times", 100, self.choose_from_icon)
         self.pastes("Shift Enter pastes as soon as Shift is up", 3, self.choose_with_shift)
         self.place()
         self.choose_with_shift(seconds=1.6)
@@ -210,7 +207,7 @@ class PasteCheck(Check):
         self.report("a key held for too long only copies", self.has(self.word))
         for name, layouts, steps, key, fits in LAYOUTS:
             for way, act in (("popup", lambda: self.choose(open_key=key)),
-                             ("bar menu", lambda: self.choose_in_bar(icon=ICON_BESIDE_LAYOUT))):
+                             ("bar icon", lambda: self.choose_from_icon(icon=ICON_BESIDE_LAYOUT))):
                 self.place()
                 self.use_layouts(*layouts)
                 self.hold("super", True)
@@ -233,11 +230,11 @@ class PasteCheck(Check):
         for name, command, wait in APPS:
             self.app(command, wait)
             self.pastes(f"the popup pastes into {name}", 3)
-            self.pastes(f"the bar menu pastes into {name}", 3, self.choose_in_bar)
+            self.pastes(f"the bar icon pastes into {name}", 3, self.choose_from_icon)
         self.app(SILENT)
         self.pastes("the popup pastes into an app that does not name itself, 100 times", 100)
         self.pastes_into_terminal("the popup pastes into GNOME's terminal, 100 times", 100, self.choose)
-        self.pastes_into_terminal("the bar menu pastes into GNOME's terminal, 100 times", 100, self.choose_in_bar)
+        self.pastes_into_terminal("the bar icon pastes into GNOME's terminal, 100 times", 100, self.choose_from_icon)
         self.on_busy_pc()
         self.app(GEDIT)
         self.place()
@@ -254,7 +251,7 @@ class PasteCheck(Check):
             self.shell(f"systemd-run --user --quiet --collect --unit=work{number} sh -c 'while :; do :; done'")
         self.pace = 3
         self.pastes_into_terminal("the popup pastes on a busy PC, 40 times", 40, self.choose)
-        self.pastes_into_terminal("the bar menu pastes on a busy PC, 40 times", 40, self.choose_in_bar)
+        self.pastes_into_terminal("the bar icon pastes on a busy PC, 40 times", 40, self.choose_from_icon)
         self.pace = 1
         self.shell("systemctl --user stop 'work*'")
 

@@ -232,7 +232,7 @@ impl Window {
         window
     }
 
-    /// On Wayland, GNOME brings only a window that appears anew to the front from the bar menu.
+    /// On Wayland, GNOME brings only a window that appears anew to the front from the bar icon.
     pub fn present(&self) {
         if crate::on_wayland() && self.window.is_visible() && !self.window.is_active() {
             self.window.set_visible(false);

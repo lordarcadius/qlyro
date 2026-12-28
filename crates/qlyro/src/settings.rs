@@ -140,7 +140,7 @@ impl SettingsPage {
         );
         let can_paste = !crate::on_wayland() || can_paste_on_wayland();
         let into = if can_paste {
-            "Into the app that you used before, from the popup and the bar."
+            "Into the app that you used before, from the popup."
         } else {
             "On Wayland, only the installed app can do this."
         };

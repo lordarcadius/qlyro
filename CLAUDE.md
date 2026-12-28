@@ -7,7 +7,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - `crates/qlyro-recorder`: background program that records copies and puts them back. `recorder.rs` talks to the clipboard, `history.rs` decides what happens to a copy, `saver.rs` runs those decisions and all disk work on a second thread.
 - `crates/qlyro-windows`: finds the program behind a copy and the open apps, on X11 and Wayland, and pastes into an app on X11.
 - `crates/qlyro-paste`: presses the paste shortcut on Wayland, and nothing else. The package installs it with admin rights, which it gives up at once. Keep it this small.
-- `crates/qlyro`: the app with the bar menu, popup, main window, notifications and setup (GTK 4). `app.rs` connects the parts. All database and picture work runs on the threads of `worker.rs`. `data/share` holds the files that the package installs.
+- `crates/qlyro`: the app with the bar icon, popup, main window, notifications and setup (GTK 4). `app.rs` connects the parts. All database and picture work runs on the threads of `worker.rs`. `data/share` holds the files that the package installs.
 - `crates/qlyro/data/package`: what the package does for each logged-in person at an install, upgrade and removal.
 - `tools/session`: runs both programs in hidden GNOME sessions, with real apps, keys and mouse.
 - `tools/package`: tests the package in a virtual machine with a real Ubuntu desktop.

@@ -49,14 +49,12 @@ pub struct Detail {
     pub tags: Vec<String>,
 }
 
-/// What the bar menu and the notifications show.
+/// What the bar icon and the notifications show.
 #[derive(Debug)]
 pub struct News {
     pub settings: Settings,
     pub current: Option<i64>,
     pub newest: Option<Item>,
-    pub pinned: Vec<Item>,
-    pub recent: Vec<Item>,
 }
 
 #[derive(Debug)]
@@ -107,13 +105,11 @@ impl Reader {
         })
     }
 
-    pub fn news(&self, recent: usize) -> Result<News> {
+    pub fn news(&self) -> Result<News> {
         Ok(News {
             settings: self.store.settings()?,
             current: self.store.current()?,
             newest: self.store.recent(1)?.pop(),
-            pinned: self.store.pinned()?,
-            recent: self.store.unpinned(i64::MAX, recent)?,
         })
     }
 

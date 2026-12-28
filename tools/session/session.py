@@ -39,7 +39,7 @@ KEYS = dict(zip("1234567890", range(2, 12))) | dict(zip("qwertyuiop", range(16, 
 KEYS |= dict(zip("asdfghjkl", range(30, 39))) | dict(zip("zxcvbnm", range(44, 51)))
 KEYS |= {"-": 12, "/": 53, ".": 52, "alt": 56, "esc": 1, "tab": 15, "enter": 28, "ctrl": 29, "altgr": 100, "shift": 42, "space": 57, "f4": 62, "f8": 66, "f9": 67, "f10": 68,
          "f11": 87, "f12": 88, "up": 103, "right": 106, "down": 108, "pagedown": 109, "home": 102, "left": 105, "end": 107, "delete": 111, "super": 125}
-LEFT = 272
+LEFT, RIGHT = 272, 273
 REMOTE = "org.gnome.Mutter.RemoteDesktop"
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 
@@ -146,12 +146,12 @@ class Session:
             time.sleep(0.008)
             self._mouse(x / 8, y / 8)
 
-    def click(self, x, y):
+    def click(self, x, y, button=LEFT):
         self.move(x, y)
         time.sleep(0.05)
-        self._button(LEFT, True)
+        self._button(button, True)
         time.sleep(0.03)
-        self._button(LEFT, False)
+        self._button(button, False)
 
     def drag(self, start, end):
         self.move(*start)
@@ -280,7 +280,7 @@ class Session:
             x11.XSync(connection, 0)
 
         def button(code, down):
-            xtest.XTestFakeButtonEvent(connection, {LEFT: 1}[code], int(down), ctypes.c_ulong(0))
+            xtest.XTestFakeButtonEvent(connection, {LEFT: 1, RIGHT: 3}[code], int(down), ctypes.c_ulong(0))
             x11.XSync(connection, 0)
         self._key, self._mouse, self._button = key, mouse, button
 

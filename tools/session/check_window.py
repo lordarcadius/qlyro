@@ -9,7 +9,7 @@ import time
 from app_check import (DARK, HERE, KEY_FOLDER, LIGHT, MEDIA_KEYS, REACTION, TEXT, AppCheck, chosen_kinds, picture,
                        run)
 from controls import Controls
-from session import wait_for
+from session import RIGHT, wait_for
 
 # Below the text of a short item, the first row of the list, and the slider and the end of its scroll bar.
 DETAIL, FIRST_ROW, SLIDER, LIST_END = (1200, 700), (838, 283), (1011, 285), (1011, 830)
@@ -87,6 +87,7 @@ class Check(AppCheck):
         log = open(self.session.path("app.log"), "ab")
         self.session.run(self.build + "/qlyro", *command, stdout=log, stderr=log)
         wait_for("the window", self.focused, 5)
+        time.sleep(REACTION)
 
     def holds(self, text, plain_only=None):
         found = super().holds(text, plain_only)
@@ -378,13 +379,12 @@ class Check(AppCheck):
         opens = lambda: self.becomes(lambda: self.focused() == "Start when I log in")
         self.press("esc", "esc")
         closed = self.becomes(lambda: not self.is_open_now())
-        # Settings is the last line of the menu, and the arrow keys stop there.
-        self.choose_in_bar(30)
-        self.report("Settings in the bar menu opens the page for the keyboard", closed and opens())
+        self.click_bar_icon(RIGHT)
+        self.report("a right click on the bar icon opens the settings for the keyboard", closed and opens())
         self.use("All")
         other = self.session.run("/usr/bin/python3", "-c", OTHER_APP)
         behind = self.becomes(lambda: not self.is_open_now())
-        self.choose_in_bar(30)
+        self.click_bar_icon(RIGHT)
         self.report("it brings the window to the front from behind another app", behind and opens())
         self.session.stop(other)
         # GNOME centres a window that opens while no other one is there.

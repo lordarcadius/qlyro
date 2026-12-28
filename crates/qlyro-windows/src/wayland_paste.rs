@@ -43,7 +43,7 @@ impl Paster {
         Ok(Self { windows, helper })
     }
 
-    /// Pastes into the app that gets the keyboard back after Qlyro's popup or the bar menu closed.
+    /// Pastes into the app that gets the keyboard back after Qlyro's popup closed.
     pub fn paste(&mut self) -> Result<Option<String>> {
         let program = self.next_app();
         let command = match &program {

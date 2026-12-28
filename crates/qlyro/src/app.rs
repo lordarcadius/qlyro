@@ -1,4 +1,4 @@
-//! Joins the windows, the bar menu, the shortcuts and the history.
+//! Joins the windows, the bar icon, the shortcuts and the history.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ use gtk::{gdk, gio, glib};
 use qlyro_core::{HISTORY_FILE, Item, Scope, Settings, data_folder};
 use qlyro_windows::{Windows, can_paste_on_wayland};
 
-use crate::bar::{self, Bar, Choice};
+use crate::bar::{Bar, Choice};
 use crate::notify::Notifier;
 use crate::paste::WaylandPaste;
 use crate::picture::Pictures;
@@ -250,9 +250,6 @@ impl App {
     fn choose(self: &Rc<Self>, choice: Choice) {
         match choice {
             Choice::Open => self.open(),
-            Choice::Copy(id) => self.choose_item(id, false),
-            Choice::Private => self.toggle_private(true),
-            Choice::Clear => self.popup().ask_to_clear(true),
             Choice::Settings => self.open_window(Place::Settings),
         }
     }
@@ -358,28 +355,14 @@ impl App {
     }
 
     async fn refresh_bar(self: &Rc<Self>) {
-        let news = self.reader.run(|reader| reader.news(bar::RECENT)).await;
+        let news = self.reader.run(|reader| reader.news()).await;
         let Some(news) = news else {
             return;
         };
         self.colours.choose(news.settings.theme);
         self.follow_paste_setting(news.settings.paste);
         self.tell_about_copy(news.newest.as_ref(), news.current, &news.settings);
-        let entries = |items: &[Item]| {
-            let mut entries: Vec<bar::Entry> = items.iter().map(bar::Entry::new).collect();
-            for entry in entries.iter_mut().filter(|entry| entry.picture) {
-                if let Some(Some(thumbnail)) = self.thumbnails.borrow().get(&entry.id()) {
-                    entry.icon = thumbnail.save_to_png_bytes().to_vec();
-                }
-            }
-            entries
-        };
-        self.bar.show(bar::Shown {
-            pinned: entries(&news.pinned),
-            recent: entries(&news.recent),
-            current: news.current,
-            private: news.settings.private,
-        });
+        self.bar.show(news.settings.private);
     }
 
     fn follow_paste_setting(&self, on: bool) {
@@ -426,7 +409,6 @@ impl App {
             };
             app.show_thumbnail(id, &thumbnail);
             app.thumbnails.borrow_mut().insert(id, Some(thumbnail));
-            app.refresh_bar().await;
         });
     }
 

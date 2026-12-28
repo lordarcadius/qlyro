@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from session import Session, wait_for
+from session import LEFT, Session, wait_for
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGET = os.path.join(HERE, "../../target")
@@ -19,8 +19,8 @@ TEXT = "text/plain;charset=utf-8"
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 KEY_FOLDER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 LIGHT, DARK = (0xFC, 0xFD, 0xFD), (0x1B, 0x1D, 0x20)
-# On Wayland, GNOME shows a screen sharing icon next to it while the check runs.
-BAR_ICON = {"x11": (1812, 14), "wayland": (1782, 14)}
+# The middle of the bar icon. On Wayland, GNOME shows a screen sharing icon next to it while the check runs.
+BAR_ICON = {"x11": (1810, 16), "wayland": (1782, 16)}
 # Nobody presses the next key sooner after a shortcut.
 REACTION = 0.1
 # Wayland lets an app read the clipboard only while its window has the focus.
@@ -81,6 +81,13 @@ class AppCheck:
 
     def open(self):
         self.session.keys("super", "v")
+        self.wait_for_popup()
+
+    def open_from_bar(self):
+        self.click_bar_icon()
+        self.wait_for_popup()
+
+    def wait_for_popup(self):
         wait_for("the popup", self.is_open, 5)
         time.sleep(REACTION)
 
@@ -99,12 +106,8 @@ class AppCheck:
         for key in keys:
             self.session.keys(*key.split("+"))
 
-    def choose_in_bar(self, place):
-        """Clicks the bar icon and goes down to a place in its menu."""
-        self.session.click(*BAR_ICON[self.session.kind])
-        time.sleep(0.5)
-        self.press(*["down"] * place, "enter")
-        time.sleep(0.4)
+    def click_bar_icon(self, button=LEFT):
+        self.session.click(*BAR_ICON[self.session.kind], button)
 
     # What the programs did
 

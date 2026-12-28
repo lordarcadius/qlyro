@@ -11,9 +11,10 @@ async-channel = "2.5.0"
 gdk-x11 = { package = "gdk4-x11", version = "0.11.5" }
 gtk = { package = "gtk4", version = "0.11.5", features = ["gnome_42"] }
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
-ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
 qlyro-core = { path = "../qlyro-core" }
 qlyro-windows = { path = "../qlyro-windows" }
+rustix = { version = "1.1.7", features = ["event"] }
+x11rb = "0.14.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"
@@ -41,6 +42,5 @@ assets = [
     ["target/release/qlyro-paste", "usr/libexec/", "4755"],
     ["data/share/applications/*", "usr/share/applications/", "644"],
     ["data/share/icons/hicolor/scalable/apps/*", "usr/share/icons/hicolor/scalable/apps/", "644"],
-    ["data/share/icons/hicolor/symbolic/apps/*", "usr/share/icons/hicolor/symbolic/apps/", "644"],
     ["data/share/systemd/user/*", "usr/lib/systemd/user/", "644"],
 ]

@@ -16,7 +16,7 @@ SERVICES = ("qlyro.service", "qlyro-recorder.service")
 HELPER = "/usr/libexec/qlyro-paste"
 FILES = HELPER + """ /usr/bin/qlyro /usr/bin/qlyro-recorder /usr/lib/systemd/user/qlyro.service
 /usr/lib/systemd/user/qlyro-recorder.service /usr/share/applications/app.qlyro.desktop
-/usr/share/icons/hicolor/scalable/apps/app.qlyro.svg /usr/share/icons/hicolor/symbolic/apps/qlyro-symbolic.svg"""
+/usr/share/icons/hicolor/scalable/apps/app.qlyro.svg"""
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 KEY_FOLDER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 OWN = f"['{KEY_FOLDER}custom0/']"

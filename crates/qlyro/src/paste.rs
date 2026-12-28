@@ -68,7 +68,7 @@ fn fits(places: &[(u32, i32, i32)], layout: i32) -> bool {
     }
 }
 
-/// GNOME keeps the layouts in the order of their last use. No key event tells this before a click in the bar menu.
+/// GNOME keeps the layouts in the order of their last use. No key event tells this when the person uses only the mouse.
 fn layout_in_use() -> i32 {
     if !is_installed(SOURCES) {
         return 0;
