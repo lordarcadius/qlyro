@@ -7,6 +7,10 @@ updates:
     groups:
       libraries:
         patterns: ["*"]
+    ignore:
+      # evdev needs the same version. Another one would put nix into the paste helper twice.
+      - dependency-name: nix
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
