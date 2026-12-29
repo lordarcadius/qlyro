@@ -5,6 +5,9 @@ resolver = "3"
 [workspace.package]
 version = "0.1.3"
 edition = "2024"
+license = "GPL-3.0-or-later"
+homepage = "https://downloads.vipuljha.com/qlyro/"
+repository = "https://github.com/lordarcadius/qlyro"
 publish = false
 
 [workspace.lints.rust]

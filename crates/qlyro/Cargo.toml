@@ -3,6 +3,9 @@ name = "qlyro"
 description = "Keeps everything you copy, and finds it again"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]
@@ -27,6 +30,8 @@ workspace = true
 
 [package.metadata.deb]
 maintainer = "Qlyro <qlyro@localhost>"
+copyright = "2026 Vipul Jha"
+license-file = "../../LICENSE"
 section = "utils"
 depends = "$auto, librsvg2-common"
 recommends = "gnome-shell-extension-appindicator, packagekit, xwayland"
@@ -44,4 +49,6 @@ assets = [
     ["data/share/icons/hicolor/scalable/apps/*", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["data/share/keyrings/qlyro.gpg", "usr/share/keyrings/", "644"],
     ["data/share/systemd/user/*", "usr/lib/systemd/user/", "644"],
+    # tools/release/notices.py writes it.
+    ["data/THIRD_PARTY_NOTICES", "usr/share/doc/qlyro/", "644"],
 ]
