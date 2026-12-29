@@ -1185,7 +1185,7 @@ checksum = "ea015e6c901a4b227b5ac92585b059d1720fe90df351638af4557da4823a5aca"
 
 [[package]]
 name = "qlyro"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1202,7 +1202,7 @@ dependencies = [
 
 [[package]]
 name = "qlyro-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "blake3",
  "imagesize",
@@ -1213,7 +1213,7 @@ dependencies = [
 
 [[package]]
 name = "qlyro-paste"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "evdev",
  "nix",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "qlyro-recorder"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "qlyro-windows"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "x11rb",
