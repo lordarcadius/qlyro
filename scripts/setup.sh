@@ -46,8 +46,9 @@ is_missing() {
     case " ${missing[*]} " in *" $1 "*) ;; *) return 1 ;; esac
 }
 
+# Prints nothing for a package that is not installed.
 package_version() {
-    dpkg-query -W -f '${db:Status-Status} ${Version}\n' "$1" 2>/dev/null | sed -n 's/^installed //p' | head -n 1
+    { dpkg-query -W -f '${db:Status-Status} ${Version}\n' "$1" 2>/dev/null || true; } | sed -n 's/^installed //p' | head -n 1
 }
 
 rust_found() {
@@ -67,7 +68,7 @@ check() {
         report "$name" "$name" "$(package_version "$name")"
     done
     missing_packages=("${missing[@]}")
-    report rustup rustup "$(cd / && rustup --version 2>/dev/null || true)"
+    report rustup rustup "$( (cd / && rustup --version) 2>/dev/null || true)"
     report rust "Rust $rust" "$(rust_found)"
     report cargo-deb "cargo-deb $cargo_deb" "$(cargo_deb_found)"
 }
