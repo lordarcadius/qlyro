@@ -51,7 +51,7 @@ Some changes need more. These checks use real apps, keys and mouse on a hidden d
 
 | You changed | Run | Time |
 |---|---|---|
-| The recorder | `./scripts/check.sh recorder` | 1 minute |
+| The recorder | `./scripts/check.sh recorder` | 2 minutes |
 | The popup or the bar icon | `./scripts/check.sh popup` | 2 minutes |
 | The window or the settings | `./scripts/check.sh window` | 4 minutes |
 | Pasting | `./scripts/check.sh paste` | 2 minutes |
@@ -80,7 +80,7 @@ If you cannot run one of them, say so in the pull request. It is run for you bef
 - Texts in the app are short and in plain English.
 - A choice with a reason goes into [docs/DECISIONS.md](docs/DECISIONS.md), and the status of a feature into [docs/TRACKER.md](docs/TRACKER.md).
 
-[CLAUDE.md](CLAUDE.md) has the same rules for coding agents. You are responsible for what an agent writes for you.
+[AGENTS.md](AGENTS.md) has the same rules for coding agents. You are responsible for what an agent writes for you.
 
 ## Pull requests
 
