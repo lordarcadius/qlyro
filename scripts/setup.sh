@@ -15,7 +15,8 @@ packages=(
     build-essential pkg-config libgtk-4-dev librsvg2-common git curl ca-certificates xz-utils python3
     xvfb xauth x11-xkb-utils xserver-xephyr libxtst6 dbus python3-gi python3-pil gir1.2-gtk-3.0
 )
-desktop_apps=(gnome-shell gnome-settings-daemon gedit gnome-terminal google-chrome-stable code libreoffice-calc libreoffice-writer)
+desktop_tools=(gnome-shell gnome-settings-daemon gnome-shell-extension-appindicator)
+desktop_apps=(gedit gnome-terminal google-chrome-stable code libreoffice-calc libreoffice-writer xclip)
 machine_tools=(qemu-system-x86 qemu-utils genisoimage ubuntu-cloudimage-keyring apt-utils)
 
 mode=${1:-ask}
@@ -52,7 +53,7 @@ package_version() {
 }
 
 rust_found() {
-    if cargo clippy --version && cargo fmt --version; then rustc --version; fi 2>/dev/null | tail -n 1
+    if { cargo clippy --version && cargo fmt --version; } >/dev/null 2>&1; then rustc --version; fi
 }
 
 cargo_deb_found() {
@@ -84,7 +85,10 @@ show_optional() {
 
 check_optional() {
     echo
-    echo "Only for the checks with real apps in a hidden desktop (check.sh recorder, popup, window, paste):"
+    echo "Only for run.sh, and for the checks in a hidden desktop (check.sh recorder, popup, window, paste, login):"
+    show_optional "${desktop_tools[@]}"
+    echo
+    echo "Only for the checks with other apps (check.sh recorder, paste, login):"
     show_optional "${desktop_apps[@]}"
     echo
     echo "Only for the checks in a virtual machine (check.sh package, updates, package-paste):"
