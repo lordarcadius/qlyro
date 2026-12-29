@@ -10,7 +10,7 @@ Status is one of: to do, building, testing, done. A feature is done only after i
   - Accepted: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
 - Stage 3: done on X11 and Wayland, in hidden sessions.
   - Accepted, both with 100,000 items. See `BENCHMARKS.md`.
-    - Memory on X11 after a search is 115 to 122 MB. The target of 100 MB is for the idle app, which takes 53 MB.
+    - Memory on X11 after a search is 115 to 122 MB. The target of 100 MB is for the idle app, which takes 50 MB after the start.
     - Searching inside a tag with 50,000 items takes 17 to 34 ms, over the target of 16 ms.
 - Stage 4, X11: done, in hidden sessions.
 - Stage 4, Wayland: done, in the virtual machine with real logins and real apps.

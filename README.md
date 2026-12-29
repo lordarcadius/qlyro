@@ -69,10 +69,11 @@ Measured with 100,000 items on a Ryzen 7 5700G. [docs/BENCHMARKS.md](docs/BENCHM
 | | X11 | Wayland |
 |---|---|---|
 | Open the popup | 44 to 46 ms | 33 to 35 ms |
-| Memory of the app while idle | 50 MB | 34 MB |
+| Memory of the app after the start | 50 MB | 34 MB |
+| Memory of the app after 20 popups | 64 to 66 MB | 39 MB |
 | Memory of the recorder | 4 MB | 4 MB |
 
-A search for a word takes 0.3 to 5.2 ms, and one with a mistyped word 0.8 ms. The slowest kinds, such as two letters or a regular expression, take 15 to 17 ms.
+A search for a word takes 0.3 to 5.2 ms, and one with a mistyped word 0.8 ms. Slower are two letters, exact letter case and regular expressions with 15 to 17 ms, and a search inside a tag with 50,000 items with 21 to 35 ms.
 
 ## Install
 

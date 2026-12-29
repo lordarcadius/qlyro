@@ -43,13 +43,15 @@ The app with 100,000 items, the build before and the chosen one in turn. The PC 
 |---|---|---|---|
 | Popup, typical | X11 | 46 to 47 ms | 44 to 46 ms |
 | Popup, typical | Wayland | 34 ms | 33 to 35 ms |
-| App memory while idle (PSS) | X11 | 50 MB | 50 MB |
-| App memory while idle (PSS) | Wayland | 35 MB | 34 MB |
+| App memory after the start (PSS) | X11 | 50 MB | 50 MB |
+| App memory after the start (PSS) | Wayland | 35 MB | 34 MB |
+| App memory after 20 popups (PSS) | X11 | 60 MB | 64 to 66 MB |
+| App memory after 20 popups (PSS) | Wayland | 40 MB | 39 MB |
 | Recorder memory (PSS) | both | 4 MB | 4 MB |
 
 - Slowest open after the first with the chosen build: 49 to 51 ms on X11 and 42 to 64 ms on Wayland. First open: 85 to 86 ms and 49 to 60 ms.
-- Its searches, from `cargo bench`: a rare word 0.9 ms, a common word 0.3 ms, no result 5.2 ms, two letters 15 ms, one mistyped word 0.8 ms, with letter case 16.5 ms, regex 17.4 ms.
-- **Over the target of 16 ms:** searches with letter case and with a regex, by up to 1.4 ms. The build before was within 0.4 ms of that next to it.
+- Its searches, from `cargo bench`: a rare word 0.9 ms, a common word 0.3 ms, no result 5.2 ms, two letters 15 ms, one mistyped word 0.8 ms, with letter case 16.5 ms, regex 17.4 ms. Inside a tag with 50,000 items: 21 to 35 ms.
+- **Over the target of 16 ms:** searches with letter case and with a regex, by up to 1.4 ms, and searches inside a tag with 50,000 items. The build before was within 0.4 ms of that next to it.
 
 Compression of the package that was chosen: `xz` level 6, which cargo-deb uses, gives 2.906 MB, its highest level 2.907 MB, and that with the filter for x86 programs 2.954 MB. With two of the other settings, `zstd` was 9 to 10% larger than `xz` at level 19, and 3 to 7% at its highest level.
 
