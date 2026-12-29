@@ -16,10 +16,12 @@ Qlyro keeps everything you copy and finds it again: texts, pictures, links and f
 
 It is an app of its own, written in Rust with GTK 4, and not a GNOME extension. So its work never runs inside your desktop.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/popup-dark.png">
-  <img src="docs/images/popup-light.png" width="640" alt="The popup of Qlyro with a search field, one pinned item and the newest copies">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/popup-dark.png">
+    <img src="docs/images/popup-light.png" width="640" alt="The popup of Qlyro with a search field, one pinned item and the newest copies">
+  </picture>
+</p>
 
 - [Features](#features)
 - [Install](#install)
@@ -62,22 +64,24 @@ It is an app of its own, written in Rust with GTK 4, and not a GNOME extension. 
   <img src="docs/images/window-light.png" width="820" alt="The window of Qlyro with tags on the left, the items in the middle and a picture on the right">
 </picture>
 
-### Speed
-
-Measured with 100,000 items on a Ryzen 7 5700G. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has all results.
-
-| | X11 | Wayland |
-|---|---|---|
-| Open the popup | 44 to 46 ms | 33 to 35 ms |
-| Memory of the app after the start | 50 MB | 34 MB |
-| Memory of the app after 20 popups | 64 to 66 MB | 39 MB |
-| Memory of the recorder | 4 MB | 4 MB |
-
-A search for a word takes 0.3 to 5.2 ms, and one with a mistyped word 0.8 ms. Slower are two letters, exact letter case and regular expressions with 15 to 17 ms, and a search inside a tag with 50,000 items with 21 to 35 ms.
-
 ## Install
 
 Qlyro is made for and tested on **Ubuntu 22.04 with its GNOME desktop, on 64-bit PCs with an Intel or AMD processor**. Other systems are not supported yet.
+
+There are two ways to install it. Both give you the same package and the same updates.
+
+### With apt
+
+Run these lines in a terminal. They add Qlyro's key and its signed `apt` source, and install Qlyro from there:
+
+```bash
+sudo wget -qO /usr/share/keyrings/qlyro.gpg https://raw.githubusercontent.com/lordarcadius/qlyro/main/crates/qlyro/data/share/keyrings/qlyro.gpg
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/qlyro.gpg] https://downloads.vipuljha.com/apt/qlyro stable main" | sudo tee /etc/apt/sources.list.d/qlyro.list
+sudo apt update
+sudo apt install qlyro
+```
+
+### With the .deb file
 
 1. Download the newest `.deb` file from the [download page](https://downloads.vipuljha.com/qlyro/) or from the [releases](https://github.com/lordarcadius/qlyro/releases/latest).
 2. Install it. If your browser saved it in `Downloads`:
@@ -87,9 +91,14 @@ Qlyro is made for and tested on **Ubuntu 22.04 with its GNOME desktop, on 64-bit
    ```
 
    `apt` can print a note that the download is performed "unsandboxed as root". It means that `apt`'s own user cannot read your home folder. The installation is complete.
-3. Open **Qlyro** from your apps. A short setup asks for the shortcut and whether it starts when you log in.
 
-**Updates:** the package adds Qlyro's signed `apt` source. New versions come with `sudo apt update && sudo apt upgrade`, or with the button under Settings, Updates.
+The package adds the `apt` source by itself.
+
+### After the installation
+
+**Start it:** open **Qlyro** from your apps. A short setup asks for the shortcut and whether it starts when you log in.
+
+**Updates:** new versions come with `sudo apt update && sudo apt upgrade`, or with the button under Settings, Updates.
 
 **Remove it:**
 
@@ -131,29 +140,28 @@ A click on the icon in the top bar opens the popup too, and a right click opens 
 
 ## Compared with Clipboard Indicator
 
-Qlyro follows the flow of [Clipboard Indicator](https://github.com/Tudmotu/gnome-shell-extension-clipboard-indicator), a GNOME extension that many people use. Ubuntu 22.04 gets version 47 of it. Newer versions need a newer GNOME. This table comes from the code of both, read in December 2026.
+Qlyro follows the flow of [Clipboard Indicator](https://github.com/Tudmotu/gnome-shell-extension-clipboard-indicator), a GNOME extension that many people use. This table is about its version 47, the one that Ubuntu 22.04 gets.
 
-| | Qlyro | Version 47, for GNOME 42 to 44 | Newest version, for GNOME 47 to 51 |
-|---|---|---|---|
-| Runs | in programs of its own | inside GNOME Shell | inside GNOME Shell |
-| Saves | texts, pictures and files, in all their formats | plain text | text, HTML or a picture, in one format |
-| Items at first | 10,000 | 15 | 15 |
-| Most items | your choice | 200 | 10,000 |
-| Search | after typing mistakes, letter case, regular expressions | plain | letter case, regular expressions |
-| Skips passwords that a password manager marks | yes | no | no |
-| Leaves out apps | yes | no | yes |
-| Pins | yes | yes | yes |
-| Tags, editing, export and import | yes | no | yes |
-| Pastes the chosen item | yes | no | yes |
-| Private mode | yes | yes | yes |
-| Shows the copied text in the top bar | no, only an icon | yes | yes |
-| Opens at the mouse pointer | no | no | yes |
-| Languages | English | 22 | 26 |
-| Needs a background program | yes | no | no |
+| | Qlyro | Clipboard Indicator 47 |
+|---|---|---|
+| Runs | in programs of its own | inside GNOME Shell, the desktop itself |
+| Saves | texts with their formatting, pictures and files | plain text |
+| Most items | your choice, tested with 100,000 | 200 |
+| Search | also after typing mistakes, with letter case and regular expressions | the exact text |
+| Skips passwords that a password manager marks | yes | no |
+| Tags, editing, export and import | yes | no |
+| Pastes the chosen item | yes | no |
+| **Speed: open it** with 200 texts | 47 to 56 ms | 31 to 35 ms |
+| **Speed: open it** with 100,000 texts | 43 to 56 ms | not possible |
+| **Speed: find a word** in 200 texts | up to 0.3 ms | 0.5 ms |
+| **Speed: find a word** in 100,000 texts | 0.2 to 5 ms | not possible |
+| **The desktop stops** when you copy 1 MB of text | no | for 23 ms |
+| **The desktop stops** when you copy 10 MB of text | no | for 230 ms |
+| **The desktop stops** at each short copy, with 10 MB of texts in the history | no | for 20 to 25 ms |
 
-**Choose the extension** if you have a newer GNOME, want its menu in your language, or want no other program running.
+The extension opens a little faster, because it is a part of the desktop. For the same reason the whole desktop waits while it works. Its newer versions can do more, also with pictures and tags, but they need a newer GNOME than Ubuntu 22.04 has.
 
-**Choose Qlyro** on Ubuntu 22.04 if you copy files and pictures, want a long history, or want its work kept out of your desktop. The newest extension also skips a copy that is made while it still reads the previous one, and its own README warns of a short freeze with large pictures.
+Measured in December 2026 on a Ryzen 7 5700G, on X11 and Wayland. [docs/BENCHMARKS.md](docs/BENCHMARKS.md#compared-with-clipboard-indicator) says how.
 
 ## Known limits
 

@@ -52,8 +52,46 @@ The app with 100,000 items, the build before and the chosen one in turn. The PC 
 - Slowest open after the first with the chosen build: 49 to 51 ms on X11 and 42 to 64 ms on Wayland. First open: 85 to 86 ms and 49 to 60 ms.
 - Its searches, from `cargo bench`: a rare word 0.9 ms, a common word 0.3 ms, no result 5.2 ms, two letters 15 ms, one mistyped word 0.8 ms, with letter case 16.5 ms, regex 17.4 ms. Inside a tag with 50,000 items: 21 to 35 ms.
 - **Over the target of 16 ms:** searches with letter case and with a regex, by up to 1.4 ms, and searches inside a tag with 50,000 items. The build before was within 0.4 ms of that next to it.
+- Again on a PC with little else to do, 101 searches each: with letter case 15.9 ms, regex 16.7 ms, two letters 14.2 ms, no result 5.1 ms. So only the regex is over the target then, by 0.7 ms.
+
+Reading a picture, best of two or three runs, with the app's own code. Each cell is the small picture of the list, and then the preview:
+
+| Picture | Before | Chosen | Picture libraries and the app at level 3 |
+|---|---|---|---|
+| Photo, 12 MP, JPEG | 70 and 103 ms | 64 and 115 ms | 72 and 103 ms |
+| Photo, 3 MP, PNG | 21 and 34 ms | 27 and 43 ms | 21 and 34 ms |
+| Photo, 3 MP, WebP | 49 and 61 ms | 70 and 86 ms | 49 and 62 ms |
+| Screenshot, 1080p, PNG | 8 and 18 ms | 12 and 25 ms | 8 and 18 ms |
+| Screenshot, 4K, PNG | 28 and 47 ms | 41 and 69 ms | 28 and 47 ms |
+| Screenshot, 4K, lossless WebP | 74 and 93 ms | 107 and 135 ms | 75 and 93 ms |
+| Screenshot, 4K, TIFF | 51 and 69 ms | 62 and 90 ms | 50 and 68 ms |
+| Screenshot, 4K, BMP | 40 and 58 ms | 41 and 68 ms | 41 and 59 ms |
+| GIF, 1080p | 9 and 18 ms | 11 and 25 ms | 9 and 17 ms |
+| Size of the `.deb` | 3.73 MB | 2.93 MB | 3.27 MB |
 
 Compression of the package that was chosen: `xz` level 6, which cargo-deb uses, gives 2.906 MB, its highest level 2.907 MB, and that with the filter for x86 programs 2.954 MB. With two of the other settings, `zstd` was 9 to 10% larger than `xz` at level 19, and 3 to 7% at its highest level.
+
+## Compared with Clipboard Indicator
+2026-12-29, Qlyro 0.1.4 and version 47 of the extension from extensions.gnome.org, set to its most items, 200. Each ran alone in a hidden GNOME 42 session, with the same texts and without animations. A small extension for the test read the times inside GNOME Shell. Typical values:
+
+| | Qlyro, X11 | Qlyro, Wayland | Extension, X11 | Extension, Wayland |
+|---|---|---|---|---|
+| Open with 200 texts | 56 ms | 47 ms | 33 to 35 ms | 31 ms |
+| Open with 100 texts of 100 KB | | | 21 ms | 19 ms |
+| Open with 100,000 texts | 56 ms | 43 ms | | |
+| Find a word in 200 texts | 0.03 to 0.3 ms | | 0.4 to 0.5 ms | 0.4 to 0.5 ms |
+| Find a word in 100 texts of 100 KB | 0.04 to 0.4 ms | | 2.8 to 2.9 ms | 2.8 to 3.5 ms |
+| Find a word in 100,000 texts | 0.2 to 5.1 ms | | | |
+| Pause at a copy of 100 characters | 2 ms | 2 ms | 2 ms | 2 ms |
+| The same with 100 texts of 100 KB in the history | 2 ms | 2 ms | 20 to 25 ms | 23 ms |
+| Pause at a copy of 1 MB | 2 ms | 2 ms | 23 ms | 23 ms |
+| Pause at a copy of 10 MB | 2 ms | 2 ms | 230 ms | 226 ms |
+
+- **Open:** from the key press until the content is on the screen. The other tables here end sooner, when the app has drawn its first frame, which on X11 is about 11 ms before GNOME shows it.
+- **Find a word:** the search alone, without drawing the result. Qlyro's does not depend on the session.
+- **Pause:** the longest time in which GNOME Shell does nothing else. Without any clipboard manager it is 2 ms too, so Qlyro adds nothing.
+- Twice on X11, GNOME did not answer for more than 10 seconds with the extension: once during 200 copies of 50 KB without a break, and once at a copy of 10 MB. The second case went well when it was repeated, and the cause is not known, so the README does not mention it.
+- Both saved 50 of 50 copies that were made 50 ms apart.
 
 ## Stage 3 (full app)
 100,000 items, release build, same PC, which was in use during the runs.
