@@ -11,7 +11,8 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **A pull request gets no secrets and only reading rights.** Actions are pinned to a commit, because a tag can be moved.
 - **`setup.sh` downloads cargo-deb as a finished program and checks its SHA-256.** Nobody has to build it first.
 - **`run.sh` shows X11 only.** The installed paste helper would press its keys on the real screen from a Wayland session. The hidden checks cover Wayland.
-- **0.1.4 is the first public release.** 0.1.0 to 0.1.3 were for tests.
+- **0.1.4 is the first public release.** 0.1.0 to 0.1.3 were for tests. Only 0.1.3 was ever online, for a few hours. Its release, its tag and its place in the apt repository are gone, but the git history of `lordarcadius/apt` still holds its file.
+- **The text of the first release is longer than its part in `CHANGELOG.md`,** because it also says what Qlyro is. It was written on GitHub after the release. Later releases take their text from `CHANGELOG.md` as before.
 
 ## 2026-12-29: A small package from a fast build
 - **The release build makes most code small, and only storage, search and pictures fast.** The package went from 3.7 to 2.9 MB, a clean build takes 56 instead of 62 seconds, and a search is as fast as before. With everything small, a search took up to 46% longer. See `BENCHMARKS.md`.

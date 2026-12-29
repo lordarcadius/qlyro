@@ -16,9 +16,9 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 - Stage 4, Wayland: done, in the virtual machine with real logins and real apps.
 - Stage 5: done. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland.
   - Open: daily use, and a login with Wayland on a real PC.
-- Stage 6, releases and updates: testing. Updates with `apt` and with the button work in the virtual machine, on X11 and Wayland from a repository with a key for tests, and on X11 from the real repository. Version 0.1.3 was the first release.
-  - The download pages at `downloads.vipuljha.com` are live since 2026-12-29. A package downloaded from there was the same as the one on GitHub.
-  - The files for apt moved to `downloads.vipuljha.com/apt/qlyro` on 2026-12-29. 0.1.4 is the first version that knows this address. The checks in the machine passed with it on X11 and Wayland, from a repository with a key for tests, and on X11 from the real address.
+- Stage 6, releases and updates: done. Updates with `apt` and with the button work in the virtual machine, on X11 and Wayland from a repository with a key for tests, and on X11 from the real repository.
+  - Version 0.1.4 is the first public release, from 2026-12-29. The download page, GitHub and the apt repository at `downloads.vipuljha.com` give the same file, and none of them has an older one.
+- Stage 7, open source: done on 2026-12-29. The license, the texts and the scripts are there, and GitHub's list of what a project needs has no gap.
 
 ## Stage 1 features
 
@@ -77,6 +77,8 @@ On Wayland, each of these runs of 100 pastes, with two items in turn, arrived in
 
 On 2026-12-28 the bar icon got the popup in place of its menu. From there, 20 of 20 pastes arrived in gedit and 20 of 20 in GNOME Terminal on Wayland, and 10 of 10 in gedit on X11, in the virtual machine. The layouts of `check_paste.py` passed too. Its whole run of half an hour was not repeated.
 
+On 2026-12-29, with the smaller build of 0.1.4, all checks of `check_paste.py` ran once more, with 10 pastes in place of 100.
+
 ## Stage 5, the package
 
 | What | X11 | Wayland | Proved by |
@@ -98,9 +100,23 @@ The names are the checks of `tools/package/check_package.py`.
 | Update with the button | pass | pass | `the app finds the new version and its news`, `without a password nothing changes`, `the button installs`, `it keeps the history, the settings and the shortcuts` |
 | A wrong signature is refused | pass | same service | `apt refuses a wrong signature`, `the app refuses it too`. The message also on Wayland: `a wrong signature is told apart` of `check_window.py` |
 | All states in Settings, the dot, and one notification | pass | pass | the update checks of `check_window.py`, tests in `updates.rs` |
-| Release with changelog, never twice | | | `test_changelog.py`. The workflow's build ran in a bare Ubuntu 22.04, and its other steps with a stand-in for GitHub. On GitHub itself: 0.1.3 came out on 2026-12-29 with its changelog and package |
+| Release with changelog, never twice | | | `test_changelog.py`, and on GitHub itself: a push with a version that was out released nothing, and the next one released 0.1.4 with its changelog and package |
+
+The public 0.1.4 was tested once more in the virtual machine on 2026-12-29:
+
+- On Wayland: installed with the steps of the README, used, and removed. The history stayed.
+- On X11: a package with an older number was updated from the real address, once with the button and once with `apt upgrade`. The history, the settings and the shortcuts stayed.
 
 The names are the checks of `tools/package/check_updates.py`, unless another file is named.
+
+## Stage 7, open source
+
+| What | Proved by |
+|---|---|
+| A new developer can set up, build and check | `setup.sh`, `build.sh` and `check.sh` on a bare Ubuntu 22.04 in a virtual machine, from a fresh clone |
+| The app opens on a desktop of its own | `run.sh` inside a hidden session: its history and the one outside stayed apart, and its folder was gone at the end |
+| A pull request is checked and built | the first pull request on GitHub |
+| The libraries have no known security problem and allow the license | `cargo-deny`, also on GitHub |
 
 ## Later versions
 
