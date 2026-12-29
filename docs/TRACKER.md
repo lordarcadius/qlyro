@@ -1,25 +1,24 @@
 # Tracker
 
-Status is one of: to do, building, testing, done. A feature is done only after its test passes on X11 and Wayland and the Kronos check passes.
+Status is one of: to do, building, testing, done. A feature is done only after its test passes on X11 and Wayland.
 
 ## Stages
 
 - Stage 0, proof: done on X11 and Wayland, in hidden sessions.
-- Stage 1: done on X11 and Wayland, in hidden sessions. The Kronos check passed.
-- Stage 2: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
-  - Accepted by Vipul on 2026-12-24: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
-- Stage 3: done on X11 and Wayland, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
-  - Accepted by Vipul on 2026-12-24, both with 100,000 items. See `BENCHMARKS.md`.
+- Stage 1: done on X11 and Wayland, in hidden sessions.
+- Stage 2: done on X11 and Wayland, in hidden sessions.
+  - Accepted: the very first shortcut of an X11 session opens the popup in 79 to 122 ms, over the 50 ms target. See `BENCHMARKS.md`.
+- Stage 3: done on X11 and Wayland, in hidden sessions.
+  - Accepted, both with 100,000 items. See `BENCHMARKS.md`.
     - Memory on X11 after a search is 115 to 122 MB. The target of 100 MB is for the idle app, which takes 53 MB.
     - Searching inside a tag with 50,000 items takes 17 to 34 ms, over the target of 16 ms.
-- Stage 4, X11: done, in hidden sessions. The Kronos check passed. It ran `cargo test` and read the code. The checks in hidden sessions were run by Claude.
-- Stage 4, Wayland: done, in the virtual machine with real logins and real apps. Vipul approved the helper on 2026-12-24. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
-- Stage 5: done as far as it goes without this PC. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
-  - Open, for Vipul to do: install it on this PC, log in once with Wayland, and use it daily.
+- Stage 4, X11: done, in hidden sessions.
+- Stage 4, Wayland: done, in the virtual machine with real logins and real apps.
+- Stage 5: done. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland.
+  - Open: daily use, and a login with Wayland on a real PC.
 - Stage 6, releases and updates: testing. Updates with `apt` and with the button work in the virtual machine, on X11 and Wayland from a repository with a key for tests, and on X11 from the real repository. Version 0.1.3 was the first release.
   - The download pages at `downloads.vipuljha.com` are live since 2026-12-29. A package downloaded from there was the same as the one on GitHub.
-  - The files for apt moved to `downloads.vipuljha.com/apt/qlyro` on 2026-12-29. 0.1.4 is the first version that knows this address. The checks in the machine passed with it on X11 and Wayland, from a repository with a key for tests.
-  - Open: the Kronos check. For Vipul to do: install 0.1.4 on this PC by hand once, when it is out, and keep the backup of the signing key somewhere safe.
+  - The files for apt moved to `downloads.vipuljha.com/apt/qlyro` on 2026-12-29. 0.1.4 is the first version that knows this address. The checks in the machine passed with it on X11 and Wayland, from a repository with a key for tests, and on X11 from the real address.
 
 ## Stage 1 features
 

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea to talk about
+    url: https://github.com/lordarcadius/qlyro/discussions
+    about: Ask how something works, or talk about an idea.
+  - name: Security problem
+    url: https://github.com/lordarcadius/qlyro/security/advisories/new
+    about: Report it privately. Please do not open a public issue.

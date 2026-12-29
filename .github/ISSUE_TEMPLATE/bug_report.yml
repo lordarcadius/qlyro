@@ -1,0 +1,60 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Remove private texts and names from pictures and logs, and never attach your history.
+        For a security problem, use the [private report](https://github.com/lordarcadius/qlyro/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you see, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Qlyro
+      description: Settings, Updates shows it. For your own build, give the commit.
+      placeholder: 0.1.4
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session
+      description: "`echo $XDG_SESSION_TYPE` prints it."
+      options: [X11, Wayland, Both, I do not know]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Ubuntu 22.04
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: The app that you copied from or pasted into
+      placeholder: Chrome, LibreOffice Writer
+  - type: textarea
+    id: logs
+    attributes:
+      label: Messages
+      description: The output of `journalctl --user -b -u qlyro -u qlyro-recorder`, without private parts.
+      render: text

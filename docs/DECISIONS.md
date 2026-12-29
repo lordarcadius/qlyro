@@ -2,16 +2,34 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-29: Qlyro is open source
+- **The license is GPL-3.0-or-later.** Anyone may use, change and pass on Qlyro, and a changed version that is passed on must stay free too. All libraries in it allow that. `deny.toml` checks this on each pull request that changes them.
+- **The package brings the licenses of its libraries,** because most of them ask for it. `tools/release/notices.py` collects them for each package, so the list cannot get old.
+- **Problems with security or conduct are reported on GitHub only,** with its private report. No email address is in the project or in the package.
+- **One maintainer decides,** so there is no text about how a group decides. `CONTRIBUTING.md` says it in one line.
+- **People and GitHub run the same scripts.** A pull request runs `check.yml`, and a release runs the same file first. It starts on a bare Ubuntu 22.04 with `setup.sh`, so a missing tool shows there.
+- **A pull request gets no secrets and only reading rights.** Actions are pinned to a commit, because a tag can be moved.
+- **`setup.sh` downloads cargo-deb as a finished program and checks its SHA-256.** Nobody has to build it first.
+- **`run.sh` shows X11 only.** The installed paste helper would press its keys on the real screen from a Wayland session. The hidden checks cover Wayland.
+- **0.1.4 is the first public release.** 0.1.0 to 0.1.3 were for tests.
+
+## 2026-12-29: A small package from a fast build
+- **The release build makes most code small, and only storage, search and pictures fast.** The package went from 3.7 to 2.9 MB, a clean build takes 56 instead of 62 seconds, and a search is as fast as before. With everything small, a search took up to 46% longer. See `BENCHMARKS.md`.
+- **The compiler works on 16 parts of each library at once.** One part with full link-time optimization gives 0.2 MB less, but its last steps run on one core, and the build takes 40 seconds longer.
+- **cargo-deb compresses the package with `xz` as it is.** A higher level did not make it smaller, and `zstd` made it larger.
+- **No build uses a cache.** A clean build needs none to be fast, and a cache can hide a missing file.
+- **A panic still unwinds,** so an error in one thread ends only that thread.
+
 ## 2026-12-29: Downloads come from downloads.vipuljha.com
-- **`/` lists the projects, `/qlyro/` is Qlyro's page for people, and `/apt/qlyro/` holds the files for apt.** Vipul chose these addresses, so that other projects can use them too. All of it stays on GitHub Pages.
+- **`/` lists the projects, `/qlyro/` is Qlyro's page for people, and `/apt/qlyro/` holds the files for apt.** So other projects can use the addresses too. All of it stays on GitHub Pages.
 - **The domain belongs to the repository `lordarcadius.github.io`,** the start page of the account. GitHub then puts the pages of each other repository in a folder of that domain, so a new project needs no DNS record.
-- **The apt files are in a repository of their own, `lordarcadius/apt`,** with a folder for each project. The release pipeline pushes them there with a key that can write to that repository only, the secret `APT_KEY`. Each release adds about 3.5 MB to it, and GitHub advises to stay below 1 GB.
+- **The apt files are in a repository of their own, `lordarcadius/apt`,** with a folder for each project. The release pipeline pushes them there with a key that can write to that repository only, the secret `APT_KEY`. Each release adds about 3 MB to it, and GitHub advises to stay below 1 GB.
 - **GitHub Pages is switched off for Qlyro's repository,** because its site would take the address `/qlyro/`.
-- **An upgrade from 0.1.3 sets up the source again,** because 0.1.3 brings the address `lordarcadius.github.io/qlyro`. Nothing is there any more, so 0.1.3 finds no update, and 0.1.4 must be installed over it by hand once.
+- **An upgrade from 0.1.3 sets up the source again,** because 0.1.3 brings the address `lordarcadius.github.io/qlyro`. Nothing is there any more, so `apt update` reports an error for 0.1.3, and 0.1.4 must be installed over it by hand once.
 - **Each project's page reads the releases from GitHub when it is opened.** So a new version appears by itself. A new project is one line in the list and one small file, which gives it an address and a title of its own.
 - **The page keeps every version, the apt repository only the last five.** The address of the apt repository, opened in a browser, leads to Qlyro's page.
 - **GitHub gives such a list 60 times an hour to one internet address.** When that is used up, the page says so and links to the releases on GitHub.
-- **The pages have a look of their own, not Qlyro's,** because they are for all projects. Vipul chose it from three drafts.
+- **The pages have a look of their own, not Qlyro's,** because they are for all projects.
 
 ## 2026-12-28: Releases and updates
 - **A new version in `Cargo.toml` is a release.** Each push to `main` runs the checks. If the version is not out yet, GitHub makes the tag, the release with the text from `CHANGELOG.md`, and the package. Without a text for the version it stops before that.
@@ -31,7 +49,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
   - Without PackageKit, updates come through `apt` only, and Settings says that the service does not answer.
 
 ## 2026-12-28: An item that is copied from Qlyro moves to the top
-- **This goes for each copy from the popup and the main window,** also as plain text and with auto-paste. Vipul asked for it. The list is called Recent, and a repeated copy in an app moves to the top too. The limits also no longer remove an item first that is in use.
+- **This goes for each copy from the popup and the main window,** also as plain text and with auto-paste. The list is called Recent, and a repeated copy in an app moves to the top too. The limits also no longer remove an item first that is in use.
 - **A switch in Settings turns it off:** "Move an item to the top when I copy it". It is on by default, also for a history from before.
 - **Pinned items keep their order in the popup.** In the window's list of all items they move up like the others, because that list goes by time.
 - **The shortcuts for the next and the previous item never change the order.** They go through the list step by step, and would only swap the same two items if each step moved one.
@@ -40,7 +58,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **The window's list stays at the top when it is there.** A new first row was hidden just above the view before, also after a new copy or an undo.
 
 ## 2026-12-28: One click on the bar icon opens the popup
-- **The bar icon has no menu any more.** Vipul asked for it: the click should open the same popup as the shortcut, not a small menu. A second click closes the popup. A right click opens Settings, which only the menu had before.
+- **The bar icon has no menu any more.** The click should open the same popup as the shortcut, not a small menu. A second click closes the popup. A right click opens Settings, which only the menu had before.
 - **The icon is an old-style tray icon,** a small X11 window that the bar takes in. GNOME answers a click on the newer kind with a menu, and tells the app only about a double click. The old kind gets each click itself, and needs no GNOME extension of ours.
 - **On Wayland it goes through XWayland,** which the recorder needs anyway.
 - **The icon is always light grey, like the others in Ubuntu's bar.** GNOME names a colour for such icons, but with Ubuntu's theme it is dark grey, which cannot be seen on the bar. The bar is dark in all of Ubuntu's themes, the light ones too.
@@ -61,14 +79,13 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **An upgrade restarts what runs, always as a service.** Opened from its icon, the app runs outside its service, so systemd alone would miss it and the old program would stay.
 - **A removal takes back all that the setup changed, but not the history.** The app does that itself with `qlyro undo-setup`, which the package runs as each logged-in person. It lets the setup show again after a new installation.
 - **The app remembers which keys it took from GNOME's notifications,** and gives back only those.
-- **The package is tested in a virtual machine with a real Ubuntu 22.04 desktop,** with real logins on X11 and Wayland. It needs no admin rights here, and nothing of it touches this PC. Hidden sessions cannot test this, because the package's scripts need a real systemd and admin rights.
+- **The package is tested in a virtual machine with a real Ubuntu 22.04 desktop,** with real logins on X11 and Wayland. It needs no admin rights, and nothing of it touches the PC that it runs on. Hidden sessions cannot test this, because the package's scripts need a real systemd and admin rights.
 - **Known limits:**
   - A person who is logged out during a removal keeps Qlyro's shortcuts and links to its services, because their settings cannot be reached. Nothing breaks, but the shortcuts do nothing.
   - If somebody deletes the history folder by hand, the note about the taken keys goes with it. A removal then leaves the notifications on `Super+M` only.
-- **Open, for Vipul to decide before anyone else gets the package:** a licence, and a contact address. The package names none today.
 
 ## 2026-12-24: Auto-paste on Wayland
-- **A small helper with admin rights presses the keys.** Vipul approved it. Wayland lets no app press keys in another one, and GNOME's own remote control interface is not meant for apps.
+- **A small helper with admin rights presses the keys.** Wayland lets no app press keys in another one, and GNOME's own remote control interface is not meant for apps.
 - **The helper, `qlyro-paste`, can do only this one thing.**
   - Its virtual keyboard has three keys: Ctrl, Shift and V. The kernel drops every other one.
   - It gives the admin rights up as soon as it has the keyboard, before it reads anything. Other programs cannot take the keyboard from it.
@@ -112,7 +129,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **A limit or an import never removes items without a question.** An import over the limits offers to raise them, with a quarter of room above, so that the next copy does not remove the oldest item.
 - **An ignored app is known by its program, not by its window.** On X11 the owner of the clipboard names its process. On Wayland the active window counts, through the accessibility service and XWayland.
 - **A copy is judged on a thread of its own.** Asking other programs can take long, and the clipboard thread never waits.
-- **Without a free file watcher, the app looks for changes once a second.** All programs of a person share 128 of them, and 69 were in use on this PC in normal work.
+- **Without a free file watcher, the app looks for changes once a second.** All programs of a person share 128 of them, and 69 were in use on the development PC in normal work.
 - **The text cursor of the window's text is never hidden.** GTK 4.6 can abort the whole app when it is hidden while it blinks.
 - **On Wayland the open window appears anew when a right click on the bar icon asks for it.** GNOME raises an existing window only for a click that it knows about.
 - **Known limits:**
@@ -170,7 +187,7 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **If the recorder is killed while several copies wait to be saved,** only the newest can be picked up again. Everything already saved stays intact.
 
 ## 2026-12-23: X11 and Wayland, both from one app
-Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only choice. Tested on Ubuntu 22.04, GNOME 42.9 and GTK 4.6.9 in hidden X11 and Wayland sessions. A real Wayland login is still to do.
+Every feature works on both, and X11 was built first. Tested on Ubuntu 22.04, GNOME 42.9 and GTK 4.6.9 in hidden X11 and Wayland sessions. A real Wayland login is still to do.
 
 - **One recorder for both sessions.** It uses X11 selection events: directly on X11, through XWayland on Wayland. Both caught 50 of 50 copies made 100 ms apart and 50 of 50 made 20 ms apart.
 - **Use a separate X11 property for each transfer.** After a timeout, late data from the old transfer mixed into the next one.
@@ -190,6 +207,5 @@ Vipul uses X11 daily, so X11 comes first. This replaces the earlier Wayland-only
 
 ## 2026-12-23: Scope and approach
 - V1 follows the Clipboard Indicator flow as a standalone app. See `PLAN.md`.
-- Claude writes the code in a session. Kronos runs the tests and reviews each stage from stage 1.
 - All work is committed on `main`, without separate branches.
-- The paste helper for Wayland needs an approval of its own. Vipul gave it on 2026-12-24.
+

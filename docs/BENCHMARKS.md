@@ -2,6 +2,57 @@
 
 Speed and memory after each stage, on the same PC.
 
+## Build time and package size
+2026-12-29, Ryzen 7 5700G with 16 threads, Rust 1.100.1. Each build started from an empty folder, without any cache.
+
+| Build | Before | Now |
+|---|---|---|
+| `build.sh debug`, all programs | 45 s | 45 s |
+| `build.sh debug` after a change in one file | | 1.1 s |
+| `build.sh release`, all programs | 61.5 s | 55.6 s |
+| `build.sh package`, with the `.deb` | | 56.5 s |
+| Size of the `.deb` | 3.73 MB | 2.93 MB, with the licenses of the libraries |
+
+The settings that were tried for the release build. These runs were not alone on the PC, so their times are only rough:
+
+| Link-time optimization | Parts per library | Level | Clean build | `.deb` |
+|---|---|---|---|---|
+| thin | 16 | 3, as before | 63 s | 3.73 MB |
+| off | 16 | 3 | 59 s | 3.98 MB |
+| thin | 1 | 3 | 102 s | 3.47 MB |
+| fat | 16 | 3 | 126 s | 3.51 MB |
+| fat | 1 | 3 | 102 s | 3.35 MB |
+| fat | 1 | 2 | 98 s | 3.03 MB |
+| fat | 1 | s | 98 s | 2.48 MB |
+| fat | 1 | z | 79 s | 2.44 MB |
+| fat | 16 | s | 82 s | 2.57 MB |
+| thin | 16 | s | 57 s | 2.68 MB |
+| **thin** | **16** | **s, but SQLite 2, `qlyro-core` and `image` 3** | **56 s** | **2.91 MB** |
+
+Three searches in 100,000 items, from builds that ran at the same time:
+
+| Search | Level 3 | Level s | Chosen |
+|---|---|---|---|
+| Exact, no result | 5.9 ms | 7.8 ms | 5.6 ms |
+| With letter case | 16.8 ms | 21.3 ms | 17.2 ms |
+| In a tag with 50,000 items | 21.0 ms | 27.6 ms | 21.4 ms |
+
+The app with 100,000 items, the build before and the chosen one in turn. The PC was in use, with other programs that build and test:
+
+| | Session | Before | Chosen |
+|---|---|---|---|
+| Popup, typical | X11 | 46 to 47 ms | 44 to 46 ms |
+| Popup, typical | Wayland | 34 ms | 33 to 35 ms |
+| App memory while idle (PSS) | X11 | 50 MB | 50 MB |
+| App memory while idle (PSS) | Wayland | 35 MB | 34 MB |
+| Recorder memory (PSS) | both | 4 MB | 4 MB |
+
+- Slowest open after the first with the chosen build: 49 to 51 ms on X11 and 42 to 64 ms on Wayland. First open: 85 to 86 ms and 49 to 60 ms.
+- Its searches, from `cargo bench`: a rare word 0.9 ms, a common word 0.3 ms, no result 5.2 ms, two letters 15 ms, one mistyped word 0.8 ms, with letter case 16.5 ms, regex 17.4 ms.
+- **Over the target of 16 ms:** searches with letter case and with a regex, by up to 1.4 ms. The build before was within 0.4 ms of that next to it.
+
+Compression of the package that was chosen: `xz` level 6, which cargo-deb uses, gives 2.906 MB, its highest level 2.907 MB, and that with the filter for x86 programs 2.954 MB. With two of the other settings, `zstd` was 9 to 10% larger than `xz` at level 19, and 3 to 7% at its highest level.
+
 ## Stage 3 (full app)
 100,000 items, release build, same PC, which was in use during the runs.
 
