@@ -1,6 +1,13 @@
 #!/bin/sh
-# For each logged-in person: makes the services known, and starts the new programs in place of the old ones that run.
+# - Sets up the source of new versions, once.
+# - For each logged-in person: makes the services known, and starts the new programs in place of the old ones that run.
 set -e
+
+# Not at later upgrades, because a person who switched it off wants it to stay off.
+if [ "$1" = configure ] && { [ -z "$2" ] || dpkg --compare-versions "$2" lt 0.1.3; }; then
+    echo "deb [arch=amd64 signed-by=/usr/share/keyrings/qlyro.gpg] https://lordarcadius.github.io/qlyro stable main" \
+        > /etc/apt/sources.list.d/qlyro.list
+fi
 
 # Opened from its icon, the app runs outside its service. Its replaced file has another name now.
 app_of() {

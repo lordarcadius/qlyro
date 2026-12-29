@@ -1,5 +1,6 @@
 #!/bin/sh
-# For each logged-in person: ends the programs and takes back what the setup changed. The history stays.
+# - For each logged-in person: ends the programs and takes back what the setup changed. The history stays.
+# - Removes the source of new versions, also the copies that Ubuntu makes of it.
 set -e
 
 if [ "$1" = remove ]; then
@@ -14,4 +15,5 @@ if [ "$1" = remove ]; then
         done
         systemd-run --user --machine="$uid@" --quiet --collect --wait /usr/bin/qlyro undo-setup || true
     done
+    rm -f /etc/apt/sources.list.d/qlyro.list*
 fi

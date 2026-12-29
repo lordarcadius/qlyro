@@ -1,0 +1,147 @@
+# Checks each push. Then it releases the version in Cargo.toml and puts it into the apt repository, if that is still to do.
+# A run that failed half-way can be started again.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Two runs at once could release the same version.
+concurrency: release
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-latest
+    # The package needs the libraries of the system that it is built on.
+    container: ubuntu:22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      RUST: 1.100.1
+      CARGO_DEB: 3.8.0
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git libgtk-4-dev librsvg2-common python3 xvfb
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST" -c clippy -c rustfmt
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+      - name: Find what is new in this version
+        id: version
+        run: |
+          version=$(cargo pkgid --locked -p qlyro | sed 's/.*[#@]//')
+          python3 tools/release/changelog.py CHANGELOG.md "$version" > news.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: python3 tools/release/test_changelog.py
+      - name: Build the package
+        run: |
+          cargo install --locked "cargo-deb@$CARGO_DEB"
+          cargo deb --locked -p qlyro --output .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: |
+            *.deb
+            news.md
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      repository: ${{ steps.repository.outputs.state }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Release this version, unless it is out already
+        run: |
+          is_draft=$(gh release list --limit 1000 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"v$VERSION\") | .isDraft")
+          if [[ $is_draft == *false* ]]; then
+            echo "Version $VERSION is out already."
+            exit
+          fi
+          # A draft is left when an earlier run stopped half-way.
+          if [[ $is_draft ]]; then
+            gh release delete "v$VERSION" --yes
+          fi
+          gh release create "v$VERSION" ./*.deb --target "$GITHUB_SHA" --title "Qlyro $VERSION" --notes-file news.md
+      - name: See if the apt repository has this version
+        id: repository
+        run: |
+          pages="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          if curl -fsSL "$pages/dists/stable/main/binary-amd64/Packages" | grep "^Version: $VERSION-"; then
+            echo "state=current" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=old" >> "$GITHUB_OUTPUT"
+          fi
+
+  repository:
+    name: Update the apt repository
+    needs: release
+    if: needs.release.outputs.repository == 'old' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils gpg gpgv
+      - name: Download the last five versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh release list --exclude-drafts --exclude-pre-releases --limit 5 --json tagName --jq '.[].tagName')
+          for tag in $tags; do
+            gh release download "$tag" --pattern '*.deb' --dir packages
+          done
+      - name: Make and sign the repository
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --quiet --import <<< "$SIGNING_KEY"
+          python3 tools/release/repository.py packages CHANGELOG.md site
+          rm -rf "$GNUPGHOME"
+      - name: Check the signatures with the key that the package brings
+        run: |
+          key=$PWD/crates/qlyro/data/share/keyrings/qlyro.gpg
+          gpgv --keyring "$key" site/dists/stable/InRelease
+          gpgv --keyring "$key" site/dists/stable/Release.gpg site/dists/stable/Release
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5

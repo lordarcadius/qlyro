@@ -2,7 +2,9 @@
 """Installs, upgrades and removes the package in a virtual machine with a real Ubuntu desktop, on X11 and Wayland."""
 import ast
 import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -16,7 +18,7 @@ SERVICES = ("qlyro.service", "qlyro-recorder.service")
 HELPER = "/usr/libexec/qlyro-paste"
 FILES = HELPER + """ /usr/bin/qlyro /usr/bin/qlyro-recorder /usr/lib/systemd/user/qlyro.service
 /usr/lib/systemd/user/qlyro-recorder.service /usr/share/applications/app.qlyro.desktop
-/usr/share/icons/hicolor/scalable/apps/app.qlyro.svg"""
+/usr/share/icons/hicolor/scalable/apps/app.qlyro.svg /usr/share/keyrings/qlyro.gpg /etc/apt/sources.list.d/qlyro.list"""
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 KEY_FOLDER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 OWN = f"['{KEY_FOLDER}custom0/']"
@@ -24,10 +26,32 @@ NOTIFICATIONS = "org.gnome.shell.keybindings toggle-message-tray"
 HISTORY = "import os, sqlite3; db = sqlite3.connect('file:' + os.path.expanduser('~/.local/share/qlyro/history.db') + '?mode=ro', uri=True); "
 
 
-def build(version):
-    path = f"{FOLDER}/qlyro_{version}.deb"
-    subprocess.run(["cargo", "deb", "--quiet", "-p", "qlyro", "--deb-version", version, "--output", path],
-                   cwd=PROJECT, check=True)
+def make_key(home):
+    """Makes a signing key that only the checks know, in a folder of its own."""
+    os.mkdir(home, 0o700)
+    gpg = ["gpg", "--homedir", home, "--batch", "--quiet"]
+    subprocess.run([*gpg, "--passphrase", "", "--quick-generate-key", "Qlyro check", "ed25519", "sign", "never"], check=True)
+    return subprocess.run([*gpg, "--export"], check=True, stdout=subprocess.PIPE).stdout
+
+
+def build(version, key=b"no key", package_version=None):
+    """Packages a copy of the project with this version. Another version for the package alone is quick to make."""
+    copy, path = FOLDER + "/source", f"{FOLDER}/qlyro_{package_version or version}-1_amd64.deb"
+    shutil.rmtree(copy, ignore_errors=True)
+    files = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=PROJECT,
+                           check=True, stdout=subprocess.PIPE, text=True).stdout
+    for name in filter(None, files.split("\0")):
+        os.makedirs(os.path.dirname(f"{copy}/{name}"), exist_ok=True)
+        shutil.copy2(f"{PROJECT}/{name}", f"{copy}/{name}")
+    with open(copy + "/Cargo.toml") as file:
+        settings = re.sub(r'^version = ".*"', f'version = "{version}"', file.read(), count=1, flags=re.MULTILINE)
+    with open(copy + "/Cargo.toml", "w") as file:
+        file.write(settings)
+    os.makedirs(copy + "/crates/qlyro/data/share/keyrings", exist_ok=True)
+    with open(copy + "/crates/qlyro/data/share/keyrings/qlyro.gpg", "wb") as file:
+        file.write(key)
+    subprocess.run(["cargo", "deb", "--quiet", "-p", "qlyro", "--deb-version", f"{package_version or version}-1",
+                    "--output", path], cwd=copy, env=os.environ | {"CARGO_TARGET_DIR": FOLDER + "/build"}, check=True)
     return path
 
 
