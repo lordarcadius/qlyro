@@ -11,7 +11,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - `crates/qlyro/data/package`: what the package does for each logged-in person at an install, upgrade and removal.
 - `tools/session`: runs both programs in hidden GNOME sessions, with real apps, keys and mouse.
 - `tools/package`: tests the package in a virtual machine with a real Ubuntu desktop.
-- `tools/release`: takes a release's text from `CHANGELOG.md`, and makes the signed apt repository. `.github/workflows/release.yml` runs both.
+- `tools/release`: takes a release's text from `CHANGELOG.md`, and makes the signed apt repository. `.github/workflows/release.yml` runs both, and pushes the apt repository to `lordarcadius/apt`. The download page is in `lordarcadius/lordarcadius.github.io`.
 
 ## Commands
 - Build needs `libgtk-4-dev`

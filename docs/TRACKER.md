@@ -17,7 +17,9 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 - Stage 5: done as far as it goes without this PC. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
   - Open, for Vipul to do: install it on this PC, log in once with Wayland, and use it daily.
 - Stage 6, releases and updates: testing. Updates with `apt` and with the button work in the virtual machine, on X11 and Wayland from a repository with a key for tests, and on X11 from the real repository. Version 0.1.3 was the first release.
-  - Open: the Kronos check. For Vipul to do: install 0.1.3 on this PC by hand once, and keep the backup of the signing key somewhere safe.
+  - The download pages at `downloads.vipuljha.com` are live since 2026-12-29. A package downloaded from there was the same as the one on GitHub.
+  - The files for apt moved to `downloads.vipuljha.com/apt/qlyro` on 2026-12-29. 0.1.4 is the first version that knows this address. The checks in the machine passed with it on X11 and Wayland, from a repository with a key for tests.
+  - Open: the Kronos check. For Vipul to do: install 0.1.4 on this PC by hand once, when it is out, and keep the backup of the signing key somewhere safe.
 
 ## Stage 1 features
 

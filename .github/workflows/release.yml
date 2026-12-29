@@ -94,8 +94,7 @@ jobs:
       - name: See if the apt repository has this version
         id: repository
         run: |
-          pages="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
-          if curl -fsSL "$pages/dists/stable/main/binary-amd64/Packages" | grep "^Version: $VERSION-"; then
+          if curl -fsSL "https://downloads.vipuljha.com/apt/qlyro/dists/stable/main/binary-amd64/Packages" | grep "^Version: $VERSION-"; then
             echo "state=current" >> "$GITHUB_OUTPUT"
           else
             echo "state=old" >> "$GITHUB_OUTPUT"
@@ -103,16 +102,9 @@ jobs:
 
   repository:
     name: Update the apt repository
-    needs: release
+    needs: [build, release]
     if: needs.release.outputs.repository == 'old' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - name: Install the tools
@@ -140,8 +132,21 @@ jobs:
           key=$PWD/crates/qlyro/data/share/keyrings/qlyro.gpg
           gpgv --keyring "$key" site/dists/stable/InRelease
           gpgv --keyring "$key" site/dists/stable/Release.gpg site/dists/stable/Release
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/checkout@v7
         with:
-          path: site
-      - id: deploy
-        uses: actions/deploy-pages@v5
+          repository: lordarcadius/apt
+          ssh-key: ${{ secrets.APT_KEY }}
+          path: apt
+      # The push is refused if another project pushed since the checkout. Start the run again then.
+      - name: Put it online
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          rm -rf apt/qlyro
+          mv site apt/qlyro
+          cd apt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git commit --quiet -m "Qlyro $VERSION"
+          git push

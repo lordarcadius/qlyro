@@ -13,9 +13,10 @@ import sys
 
 from changelog import section, sections
 
-ADDRESS = "https://lordarcadius.github.io/qlyro"
+ADDRESS = "https://downloads.vipuljha.com/apt/qlyro"
 POOL = "pool/main/q/qlyro"
 INDEX = "dists/stable/main/binary-amd64"
+PAGE = "https://downloads.vipuljha.com/qlyro/"
 FIELDS = {"Origin": "Qlyro", "Label": "Qlyro", "Suite": "stable", "Codename": "stable", "Architectures": "amd64",
           "Components": "main", "Acquire-By-Hash": "yes"}
 
@@ -54,7 +55,10 @@ def make(packages, changelog, target, address=ADDRESS):
     for name, content in (("Packages", index), ("Packages.gz", gzip.compress(index, mtime=0))):
         write(f"{target}/{INDEX}/{name}", content)
         # A server can still hand out the older index for some minutes, but never under this name.
-        write(f"{target}/{INDEX}/by-hash/SHA256/{hashlib.sha256(content).hexdigest()}", content)
+        write(f"{target}/{INDEX}/by-hash/SHA512/{hashlib.sha512(content).hexdigest()}", content)
+
+    page = f'<!doctype html><title>Qlyro</title><meta http-equiv="refresh" content="0; url={PAGE}">\n'
+    write(f"{target}/index.html", page.encode())
 
     options = [f"--option=APT::FTPArchive::Release::{name}={value}" for name, value in FIELDS.items()]
     folder = f"{target}/dists/stable"

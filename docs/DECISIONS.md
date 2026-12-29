@@ -2,21 +2,32 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-29: Downloads come from downloads.vipuljha.com
+- **`/` lists the projects, `/qlyro/` is Qlyro's page for people, and `/apt/qlyro/` holds the files for apt.** Vipul chose these addresses, so that other projects can use them too. All of it stays on GitHub Pages.
+- **The domain belongs to the repository `lordarcadius.github.io`,** the start page of the account. GitHub then puts the pages of each other repository in a folder of that domain, so a new project needs no DNS record.
+- **The apt files are in a repository of their own, `lordarcadius/apt`,** with a folder for each project. The release pipeline pushes them there with a key that can write to that repository only, the secret `APT_KEY`. Each release adds about 3.5 MB to it, and GitHub advises to stay below 1 GB.
+- **GitHub Pages is switched off for Qlyro's repository,** because its site would take the address `/qlyro/`.
+- **An upgrade from 0.1.3 sets up the source again,** because 0.1.3 brings the address `lordarcadius.github.io/qlyro`. Nothing is there any more, so 0.1.3 finds no update, and 0.1.4 must be installed over it by hand once.
+- **Each project's page reads the releases from GitHub when it is opened.** So a new version appears by itself. A new project is one line in the list and one small file, which gives it an address and a title of its own.
+- **The page keeps every version, the apt repository only the last five.** The address of the apt repository, opened in a browser, leads to Qlyro's page.
+- **GitHub gives such a list 60 times an hour to one internet address.** When that is used up, the page says so and links to the releases on GitHub.
+- **The pages have a look of their own, not Qlyro's,** because they are for all projects. Vipul chose it from three drafts.
+
 ## 2026-12-28: Releases and updates
 - **A new version in `Cargo.toml` is a release.** Each push to `main` runs the checks. If the version is not out yet, GitHub makes the tag, the release with the text from `CHANGELOG.md`, and the package. Without a text for the version it stops before that.
 - **The pipeline looks at what is missing, not at what changed.** So a run that failed half-way can be started again. A version that is out is never replaced.
 - **The package is built in Ubuntu 22.04,** the oldest system that Qlyro supports, because a package needs the libraries of the system that it is built on. GitHub's own 22.04 machine ends in April 2027, so it runs in a container.
-- **The apt repository is a page of this project on GitHub Pages.** It needs no server and no account besides GitHub. It keeps the last five versions, and is made anew from the releases each time.
+- **The apt repository is on GitHub Pages.** It needs no server and no account besides GitHub. It keeps the last five versions, and is made anew from the releases each time.
 - **The repository has a signing key of its own,** with the name Qlyro and no email address. The package brings the public part, and it counts for this source only. The private part is a secret of GitHub Actions, which only the signing step gets. Before anything goes online, the signature is checked with the public part.
 - **The key has no end date.** Otherwise each installed Qlyro would stop to update on that day.
-- **The package sets up the source at the first installation, and at an upgrade from a version before 0.1.3.** Later upgrades leave it alone, so a source that you switch off stays off. A removal takes it away.
+- **The package sets up the source at the first installation, and at an upgrade from a version before 0.1.4.** Later upgrades leave it alone, so a source that you switch off stays off. A removal takes it away.
 - **The app asks PackageKit, Ubuntu's own update service, and has no code for the internet or for admin rights.** Ubuntu shows its own password dialog, and refuses a package without a valid signature. An update goes on when the app that asked for it restarts in the middle of it.
 - **The app looks when the system has read its sources, which Ubuntu does once a day,** a minute after its start, and when you open Settings. Only the button "Check for updates" goes to the internet.
 - **One notification for each new version,** and none while you look at Settings. After that only a dot next to Settings tells about it. An update that waits comes first in Settings, and the group is the last one otherwise.
 - **After an update with the button, Qlyro says once that the new version is installed,** because its window closes on the way.
 - **A broken source of another app does not count as a failure of Qlyro's update.** PackageKit reports the whole check as failed then, but names the address.
 - **Known limits:**
-  - 0.1.2 and older know no source, so 0.1.3 must be installed by hand once.
+  - 0.1.2 and older know no source, so a newer version must be installed by hand once.
   - Without PackageKit, updates come through `apt` only, and Settings says that the service does not answer.
 
 ## 2026-12-28: An item that is copied from Qlyro moves to the top
