@@ -17,6 +17,7 @@ use crate::preview::grouped;
 use crate::programs;
 use crate::shortcuts::{self, OPEN, OTHERS};
 use crate::sidebar::popover;
+use crate::updates::{RUNNING, State};
 
 const DAY: u32 = 24 * 60;
 const CLEARS: [(u32, &str); 4] = [
@@ -28,11 +29,14 @@ const CLEARS: [(u32, &str); 4] = [
 /// Above this, a number is a typing mistake.
 const MAX_LIMIT: u32 = 10_000_000;
 const LAYOUT_TIME: Duration = Duration::from_millis(50);
+const LINE_LENGTH: i32 = 60;
 const EXTENSION: &str = "qlyro";
 const LOGIN: &str = "Start when I log in";
 /// The longest line of a note decides the width of the page, so this one has a break.
 const UNKNOWN_APPS: &str = "GNOME's accessibility service does not answer.\n\
                             Until it does, copies from ignored Wayland apps are saved.";
+
+const SWITCHED_OFF: &str = "Updates are switched off in Software & Updates.";
 
 type Get<T> = fn(&Settings) -> T;
 type Set<T> = fn(&mut Settings, T);
@@ -49,6 +53,14 @@ struct Limit {
     set: Set<u32>,
 }
 
+struct UpdateRow {
+    heading: gtk::Label,
+    row: gtk::Box,
+    name: gtk::Label,
+    detail: gtk::Label,
+    button: gtk::Button,
+}
+
 pub struct SettingsPage {
     app: Weak<App>,
     pub widget: gtk::ScrolledWindow,
@@ -63,6 +75,7 @@ pub struct SettingsPage {
     unknown_apps: gtk::Label,
     /// How the last export or import ended.
     result: gtk::Label,
+    updates: UpdateRow,
     settings: RefCell<Settings>,
     /// The widgets follow the settings now, so their changes are not the person's.
     showing: Cell<bool>,
@@ -109,6 +122,7 @@ impl SettingsPage {
             ignored: gtk::Box::new(gtk::Orientation::Vertical, 0),
             unknown_apps: label(UNKNOWN_APPS, "note"),
             result: label("", "note"),
+            updates: UpdateRow::new(),
             settings: RefCell::default(),
             showing: Cell::new(false),
         });
@@ -238,6 +252,14 @@ impl SettingsPage {
         self.add("Import a history", "Your own items stay.", &import);
         self.result.set_visible(false);
         self.page.append(&self.result);
+
+        self.page.append(&self.updates.heading);
+        self.page.append(&self.updates.row);
+        self.on_click(&self.updates.button, |page| {
+            if let Some(app) = page.app.upgrade() {
+                app.check_or_install_update();
+            }
+        });
     }
 
     fn heading(&self, text: &str) {
@@ -321,6 +343,10 @@ impl SettingsPage {
 
     pub fn focus(self: &Rc<Self>) {
         self.warn_if_apps_are_unknown();
+        if let Some(app) = self.app.upgrade() {
+            app.look_for_updates();
+            self.place_updates(&app.updates().state());
+        }
         self.login.grab_focus();
         self.widget.vadjustment().set_value(0.0);
     }
@@ -349,6 +375,20 @@ impl SettingsPage {
             self.warn_if_apps_are_unknown();
         }
         self.showing.set(false);
+    }
+
+    /// An update that waits comes first, where the person sees it at once.
+    fn place_updates(&self, state: &State) {
+        let is_ready = matches!(state, State::Ready(_));
+        let before = (!is_ready).then_some(&self.result);
+        self.page.reorder_child_after(&self.updates.heading, before);
+        self.page
+            .reorder_child_after(&self.updates.row, Some(&self.updates.heading));
+    }
+
+    /// Changes the text where it is, because the person may be looking at it.
+    pub fn show_update(&self, state: &State) {
+        self.updates.show(state);
     }
 
     fn change(&self, change: impl FnOnce(&mut Settings) + Send + 'static) {
@@ -563,6 +603,64 @@ impl SettingsPage {
 fn turn(switch: &gtk::Switch, on: bool) {
     if switch.is_active() != on {
         switch.set_active(on);
+    }
+}
+
+impl UpdateRow {
+    fn new() -> Self {
+        let (name, detail) = (label("", "name"), label("", "note"));
+        // A long line of the news must not make the page wider.
+        detail.set_max_width_chars(LINE_LENGTH);
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text.append(&name);
+        text.append(&detail);
+        let button = button("", "");
+        Self {
+            heading: label("Updates", "group"),
+            row: row(&text, &button),
+            name,
+            detail,
+            button,
+        }
+    }
+
+    fn show(&self, state: &State) {
+        let own = format!("Qlyro {RUNNING}");
+        let (name, detail) = match state {
+            State::Unknown => (own, String::new()),
+            State::Current => (own, "This is the newest version.".into()),
+            State::Checking => (own, "Looking for a new version…".into()),
+            State::Ready(update) => {
+                let news = update.news.iter().map(|line| format!("•  {line}"));
+                let news = news.collect::<Vec<_>>().join("\n");
+                (format!("Qlyro {} is ready", update.version), news)
+            }
+            State::Updating => (own, "Installing the new version…".into()),
+            State::Failed(reason) => (own, reason.clone()),
+            State::Off => (own, SWITCHED_OFF.into()),
+        };
+        self.name.set_label(&name);
+        self.detail.set_label(&detail);
+        self.detail.set_visible(!detail.is_empty());
+        let (text, tip) = match state {
+            State::Ready(_) => (
+                "Update",
+                "Asks for your password. Qlyro starts again after it",
+            ),
+            _ => (
+                "Check for updates",
+                "Look on the internet for a new version",
+            ),
+        };
+        self.button.set_label(text);
+        self.button.set_tooltip_text(Some(tip));
+        self.button.set_visible(*state != State::Off);
+        let class = match state {
+            State::Ready(_) => "update",
+            State::Checking | State::Updating => "busy",
+            _ => "",
+        };
+        self.button.set_css_classes(&[class]);
     }
 }
 

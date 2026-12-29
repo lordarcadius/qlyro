@@ -149,6 +149,10 @@ pub struct Settings {
     pub ignored: Vec<IgnoredApp>,
     /// Keys that GNOME's notifications gave away, which get them back when Qlyro is removed.
     pub taken_keys: Vec<String>,
+    /// The newest version of Qlyro that the person was told about.
+    pub told_update: String,
+    /// The version that the person installs from the app, until it runs.
+    pub chosen_update: String,
 }
 
 impl Default for Settings {
@@ -168,6 +172,8 @@ impl Default for Settings {
             setup_done: false,
             ignored: Vec::new(),
             taken_keys: Vec::new(),
+            told_update: String::new(),
+            chosen_update: String::new(),
         }
     }
 }
@@ -741,6 +747,8 @@ impl Store {
             .lines()
             .map(String::from)
             .collect();
+        settings.told_update = self.value("told_update")?.unwrap_or_default();
+        settings.chosen_update = self.value("chosen_update")?.unwrap_or_default();
         Ok(settings)
     }
 
@@ -785,6 +793,8 @@ impl Store {
             .collect();
         set_value(&tx, "ignored", ignored.join("\n"))?;
         set_value(&tx, "taken_keys", settings.taken_keys.join("\n"))?;
+        set_value(&tx, "told_update", &settings.told_update)?;
+        set_value(&tx, "chosen_update", &settings.chosen_update)?;
         enforce_limits(&tx, settings)?;
         tx.commit()?;
         self.release_space()
@@ -1770,6 +1780,8 @@ mod tests {
             setup_done: true,
             ignored: vec![app("/usr/bin/one", "One"), app("/two words", "Two Words")],
             taken_keys: vec!["<Super>v".into(), "<Super>m".into()],
+            told_update: "0.1.4".into(),
+            chosen_update: "0.1.5".into(),
         };
         store.save_settings(&changed).unwrap();
         drop(store);

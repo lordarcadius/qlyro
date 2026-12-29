@@ -10,18 +10,27 @@ use gtk::{gio, glib};
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 const UNDO: &str = "undo";
+/// The action of a click on the notification itself.
+const OPEN: &str = "default";
 
 pub struct Notifier {
     bus: gio::DBusConnection,
     shown: Cell<u32>,
+    /// The notification about a new version, which no other message replaces.
+    update: Cell<u32>,
     subscription: RefCell<Option<gio::SignalSubscription>>,
 }
 
 impl Notifier {
-    pub fn new(bus: gio::DBusConnection, undo: impl Fn() + 'static) -> Rc<Self> {
+    pub fn new(
+        bus: gio::DBusConnection,
+        undo: impl Fn() + 'static,
+        open_update: impl Fn() + 'static,
+    ) -> Rc<Self> {
         let notifier = Rc::new(Self {
             bus,
             shown: Cell::new(0),
+            update: Cell::new(0),
             subscription: RefCell::new(None),
         });
         let subscription = notifier.bus.subscribe_to_signal(
@@ -35,11 +44,13 @@ impl Notifier {
                 #[weak]
                 notifier,
                 move |signal| {
-                    if let Some((id, action)) = signal.parameters.get::<(u32, String)>()
-                        && id == notifier.shown.get()
-                        && action == UNDO
-                    {
+                    let Some((id, action)) = signal.parameters.get::<(u32, String)>() else {
+                        return;
+                    };
+                    if id == notifier.shown.get() && action == UNDO {
                         undo();
+                    } else if id == notifier.update.get() && action == OPEN {
+                        open_update();
                     }
                 }
             ),
@@ -49,16 +60,34 @@ impl Notifier {
     }
 
     pub fn show(self: &Rc<Self>, title: &str, text: &str, undo: bool) {
-        let actions: Vec<&str> = if undo { vec![UNDO, "Undo"] } else { vec![] };
+        let actions: &[&str] = if undo { &[UNDO, "Undo"] } else { &[] };
         // GNOME keeps no transient message, so copied text does not stay in its list.
+        self.send(title, text, actions, true, |notifier| &notifier.shown);
+    }
+
+    /// Stays in GNOME's list until the person opens it.
+    pub fn show_update(self: &Rc<Self>, title: &str, text: &str) {
+        self.send(title, text, &[OPEN, "Open"], false, |notifier| {
+            &notifier.update
+        });
+    }
+
+    fn send(
+        self: &Rc<Self>,
+        title: &str,
+        text: &str,
+        actions: &[&str],
+        transient: bool,
+        place: fn(&Self) -> &Cell<u32>,
+    ) {
         let hints: HashMap<&str, glib::Variant> = HashMap::from([
-            ("transient", true.to_variant()),
+            ("transient", transient.to_variant()),
             ("desktop-entry", crate::ID.to_variant()),
         ]);
         let text = glib::markup_escape_text(text);
         let message = (
             "Qlyro",
-            self.shown.get(),
+            place(self).get(),
             crate::ID,
             title,
             text.as_str(),
@@ -72,7 +101,7 @@ impl Notifier {
             match answer.await {
                 Ok(answer) => {
                     if let Some((id,)) = answer.get::<(u32,)>() {
-                        notifier.shown.set(id);
+                        place(&notifier).set(id);
                     }
                 }
                 Err(error) => eprintln!("qlyro: cannot show a notification: {error}"),

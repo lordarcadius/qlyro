@@ -25,6 +25,7 @@ use crate::setup;
 use crate::sidebar::Place;
 use crate::theme::Colours;
 use crate::transfer;
+use crate::updates::{RUNNING, State, Updates};
 use crate::window::Window;
 use crate::worker::Worker;
 use crate::writer::{Copied, Step, Writer};
@@ -39,6 +40,8 @@ const REPEAT_TIME: Duration = Duration::from_millis(100);
 /// Longer than the usual 500 ms that a key is held before it repeats.
 const FIRST_REPEAT_TIME: Duration = Duration::from_millis(800);
 const MAX_THUMBNAILS: usize = 500;
+/// After a login the system has enough to do.
+const FIRST_LOOK_TIME: Duration = Duration::from_secs(60);
 
 pub struct App {
     gtk_app: gtk::Application,
@@ -52,6 +55,7 @@ pub struct App {
     window: RefCell<Option<Rc<Window>>>,
     notifier: OnceCell<Rc<Notifier>>,
     services: Services,
+    updates: OnceCell<Rc<Updates>>,
     monitor: OnceCell<gio::FileMonitor>,
     colours: Rc<Colours>,
     bar: Bar,
@@ -131,6 +135,7 @@ impl App {
             window: RefCell::default(),
             notifier: OnceCell::new(),
             services: Services::new(bus.clone()),
+            updates: OnceCell::new(),
             monitor: OnceCell::new(),
             colours: Colours::load(),
             bar: Bar::start(choices)?,
@@ -149,17 +154,24 @@ impl App {
         let popup = Popup::new(gtk_app, Rc::downgrade(&app));
         app.popup.set(popup).ok().expect("one popup");
 
-        let weak = Rc::downgrade(&app);
-        let notifier = Notifier::new(bus, move || {
-            if let Some(app) = weak.upgrade() {
-                app.undo();
+        let with_app = |act: fn(&Rc<App>)| {
+            let app = Rc::downgrade(&app);
+            move || {
+                if let Some(app) = app.upgrade() {
+                    act(&app);
+                }
             }
-        });
+        };
+        let open_update = with_app(|app| app.open_window(Place::Settings));
+        let notifier = Notifier::new(bus, with_app(App::undo), open_update);
         app.notifier.set(notifier).ok().expect("one notifier");
+        let updates = Updates::new(with_app(App::update_changed));
+        app.updates.set(updates).ok().expect("one updater");
 
         app.watch(&folder);
         app.look_for_changes();
         app.start_recorder();
+        app.start_updates();
 
         glib::spawn_future_local(glib::clone!(
             #[strong]
@@ -317,6 +329,90 @@ impl App {
                 eprintln!("qlyro: cannot start the recorder: {error}");
             }
         });
+    }
+
+    pub fn updates(&self) -> &Rc<Updates> {
+        self.updates.get().expect("it exists from the start")
+    }
+
+    fn start_updates(self: &Rc<Self>) {
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let chosen = app
+                .remember(|settings| std::mem::take(&mut settings.chosen_update))
+                .await;
+            if chosen.is_some_and(|version| version == RUNNING) {
+                let title = format!("Qlyro {RUNNING} is installed");
+                app.notifier().show(&title, "", false);
+            }
+            app.updates().watch().await;
+            glib::timeout_future(FIRST_LOOK_TIME).await;
+            app.updates().look().await;
+        });
+    }
+
+    pub fn look_for_updates(self: &Rc<Self>) {
+        let updates = self.updates().clone();
+        glib::spawn_future_local(async move { updates.look().await });
+    }
+
+    /// Installs the new version that is ready, or looks for one on the internet.
+    pub fn check_or_install_update(self: &Rc<Self>) {
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let State::Ready(update) = app.updates().state() else {
+                return app.updates().check().await;
+            };
+            let version = update.version.clone();
+            app.remember(|settings| settings.chosen_update = version)
+                .await;
+            if !app.updates().install(update).await {
+                app.remember(|settings| settings.chosen_update.clear())
+                    .await;
+            }
+        });
+    }
+
+    /// Tells once about each new version, unless the person sees it anyway.
+    fn update_changed(self: &Rc<Self>) {
+        let state = self.updates().state();
+        if let Some(window) = self.window() {
+            window.show_update(&state);
+        }
+        let State::Ready(update) = state else {
+            return;
+        };
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let version = update.version.clone();
+            let told = app
+                .remember(|settings| std::mem::replace(&mut settings.told_update, version))
+                .await;
+            let is_new = told.is_some_and(|told| told != update.version);
+            if is_new && !app.window().is_some_and(|window| window.shows_settings()) {
+                let title = format!("Qlyro {} is ready", update.version);
+                app.notifier()
+                    .show_update(&title, "Click to see what is new.");
+            }
+        });
+    }
+
+    /// Changes what only the app needs to know, so the recorder hears nothing of it.
+    async fn remember<T: Send + 'static>(
+        &self,
+        change: impl FnOnce(&mut Settings) -> T + Send + 'static,
+    ) -> Option<T> {
+        self.writer
+            .run(move |writer| {
+                let before = writer.store.settings()?;
+                let mut settings = before.clone();
+                let answer = change(&mut settings);
+                if settings != before {
+                    writer.store.save_settings(&settings)?;
+                }
+                Ok(answer)
+            })
+            .await
     }
 
     pub fn services(&self) -> &Services {

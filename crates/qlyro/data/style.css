@@ -371,6 +371,13 @@ window.window {
     color: @q_ink;
     font-weight: 500;
 }
+.sidebar .dot {
+    min-width: 8px;
+    min-height: 8px;
+    margin-right: 14px;
+    border-radius: 4px;
+    background: @q_accent;
+}
 .sidebar .tags {
     margin-top: 14px;
     padding-left: 12px;
@@ -525,6 +532,13 @@ window.window {
     min-height: 38px;
     padding: 0 16px;
     background: @q_block;
+}
+.settings > .row > button.update {
+    background: @q_accent;
+    color: @q_panel;
+}
+.settings > .row > button.busy {
+    opacity: 0.45;
 }
 .settings .number {
     min-height: 38px;

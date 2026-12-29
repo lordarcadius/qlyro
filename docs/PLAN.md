@@ -67,6 +67,7 @@
 3. **Full app:** features 7 and 22 to 26. Done when an exported history imports back exactly.
 4. **Auto-paste:** feature 27. Done when it works in a text editor, terminal, browser, VS Code and LibreOffice. X11 first, then Wayland with the helper.
 5. **Release:** `.deb`, tests for install, upgrade and removal, one check in a real Wayland login, then daily use on your PC.
+6. **Updates:** GitHub releases each new version by itself, with its changelog. A signed apt repository brings it to `apt upgrade` and to a button in Settings. Done when a machine updates from the real repository both ways.
 
 **Targets with 100,000 items:** popup in 50 ms, exact search in 16 ms, typo matches in 50 ms, near-zero idle CPU, under 100 MB idle memory, no freeze on a 100 MB copy.
 

@@ -58,7 +58,7 @@ class AppCheck:
         wait_for("the recorder", lambda: os.path.exists(self.folder + "/recorder.sock"))
         self.db = sqlite3.connect(f"file:{self.folder}/history.db?mode=ro", uri=True)
         self.messages = open(session.path("messages.log"), "wb")
-        session.run("dbus-monitor", "--session", "interface='org.freedesktop.Notifications',member='Notify'",
+        session.run("dbus-monitor", "--session", "destination='org.freedesktop.Notifications',member='Notify'",
                     stdout=self.messages)
 
     # What the person sees and does

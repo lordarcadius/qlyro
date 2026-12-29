@@ -11,6 +11,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - `crates/qlyro/data/package`: what the package does for each logged-in person at an install, upgrade and removal.
 - `tools/session`: runs both programs in hidden GNOME sessions, with real apps, keys and mouse.
 - `tools/package`: tests the package in a virtual machine with a real Ubuntu desktop.
+- `tools/release`: takes a release's text from `CHANGELOG.md`, and makes the signed apt repository. `.github/workflows/release.yml` runs both.
 
 ## Commands
 - Build needs `libgtk-4-dev`
@@ -24,7 +25,10 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - Pasting into real apps, about two minutes: `cargo build && python3 tools/session/check_paste.py`. It needs gedit, GNOME Terminal, Chrome, VS Code and LibreOffice.
 - Package: `cargo deb -p qlyro`, with `cargo install cargo-deb`. The file is in `target/debian`. To install it, copy it to `/tmp` and give `sudo apt install` that path. From the home folder, which `apt`'s own user cannot read, it prints a note about a download "unsandboxed as root".
 - Install, upgrade and removal in a virtual machine, about five minutes: `python3 tools/package/check_package.py`. The first run takes about ten minutes more and 9 GB in `target/vm`. It needs `qemu-system-x86`, `genisoimage` and access to `/dev/kvm`.
+- Updates with `apt` and with the app's button, in the virtual machine, about seven minutes: `python3 tools/package/check_updates.py`
 - Pasting on Wayland, in the virtual machine, about half an hour: `python3 tools/package/check_paste.py`. The first run adds Chrome, VS Code and LibreOffice to a second disk.
+- Changelog script: `python3 tools/release/test_changelog.py`
+- Release: change the version in `Cargo.toml`, run `cargo build` for `Cargo.lock`, add a part for it to `CHANGELOG.md`, and push `main`. GitHub does the rest.
 - Start at login and restart after a crash: `python3 tools/session/check_login.py`
 
 ## Rules
@@ -34,6 +38,7 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - A password or private copy is never written to disk or to a log, not even as a fingerprint.
 - Write to the database only inside immediate transactions, which `Store` sets up. Others fail when two programs write at once.
 - Never use a clipboard format's name as a file name.
+- The private signing key is only in the secret `SIGNING_KEY` of GitHub Actions and in the person's backup. Never write it to the repository or a log.
 - Never run `qlyro-paste` on this PC. Its keys go to the real screen, also from a hidden session.
 - Never run test programs against the real desktop. Use `Xvfb`, `tools/session` or `tools/package`.
 - Record speed results in `docs/BENCHMARKS.md`, choices in `docs/DECISIONS.md` and feature status in `docs/TRACKER.md`.

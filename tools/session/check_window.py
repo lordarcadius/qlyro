@@ -9,12 +9,17 @@ import time
 from app_check import (DARK, HERE, KEY_FOLDER, LIGHT, MEDIA_KEYS, REACTION, TEXT, AppCheck, chosen_kinds, picture,
                        run)
 from controls import Controls
+from packagekit import ADDRESS
 from session import RIGHT, wait_for
 
 # Below the text of a short item, the first two rows of the list, and the slider and the end of its scroll bar.
 DETAIL, FIRST_ROW, SECOND_ROW, SLIDER, LIST_END = (1200, 700), (838, 283), (838, 330), (1011, 285), (1011, 830)
 LAST_ROW = (838, 786)
+# The dot next to Settings in the sidebar.
+DOTS, ACCENT = {"x11": (627, 801), "wayland": (627, 776)}, (0, 100, 127)
 OLDEST = "the very first copy"
+with open(os.path.join(HERE, "../../Cargo.toml")) as file:
+    VERSION = re.search(r'^version = "(.*)"', file.read(), re.MULTILINE)[1]
 SWITCHES = {
     "Show a notification for each copy": "notify",
     "Clear after a restart": "clear_after_reboot",
@@ -548,6 +553,105 @@ class Check(AppCheck):
         self.press("space")
         self.report("an app can be taken off the list", self.becomes(lambda: self.stored("ignored") == ""))
 
+    def updates(self):
+        service = self.session.packagekit
+        check, newest = "Check for updates", "This is the newest version."
+        names = lambda: [control["name"] for control in self.controls.all()]
+        ready = lambda version: self.says(f"Qlyro {version} is ready")
+        dotted = lambda: self.pixel(DOTS[self.session.kind]) == ACCENT
+        self.show("settings")
+        self.report("the settings tell that this is the newest version", self.says(f"Qlyro {VERSION}") and self.says(newest))
+        self.report("no dot without a new version", not dotted())
+
+        self.go_to(check)
+        for name, problem, words in (
+                ("no internet", (2, "Cannot refresh cache whilst offline"), "There is no internet connection."),
+                ("a wrong signature", (64, f"W: GPG error: {ADDRESS} stable: the signatures couldn't be verified"),
+                 "The list of new versions has no valid signature."),
+                ("a broken server", (64, f"E: {ADDRESS} stable InRelease is not (yet) available (404)"),
+                 "The list of new versions could not be read."),
+                ("a broken source of another app", (64, "E: https://other.org stable InRelease is not (yet) available"), newest)):
+            service.problems = {"RefreshCache": problem}
+            self.press("space")
+            self.report(f"{name} is told apart", self.says(words))
+        service.problems = {"CreateTransaction": None}
+        self.press("space")
+        self.report("a missing update service is told", self.says("The system's update service does not answer."))
+        service.problems = {}
+
+        service.holds, service.published = "RefreshCache", "0.9.0"
+        self.press("space")
+        looks = self.says("Looking for a new version")
+        self.press("space")
+        service.go_on()
+        self.report("a check finds the new version and its news", looks and ready("0.9.0")
+                    and self.says("The first news of 0.9.0.", "The second news.") and self.says("Update"))
+        self.report("a dot at Settings shows it", self.becomes(dotted))
+        self.report("nothing else tells about it while the person looks at it",
+                    self.becomes(lambda: self.stored("told_update") == "0.9.0") and not self.in_messages("0.9.0"))
+        self.looks_at("update")
+
+        service.problems = {"UpdatePackages": (48, "Failed to obtain authentication.")}
+        self.press("space")
+        time.sleep(0.5)
+        self.report("without a password it stays ready", ready("0.9.0") and self.stored("chosen_update") == "")
+        service.problems = {"UpdatePackages": (46, "No space left on device")}
+        self.press("space")
+        self.report("a failed update tells why", self.says("The disk is full.") and self.stored("chosen_update") == "")
+        service.problems = {}
+        self.press("space")
+        ready("0.9.0")
+        service.holds = "UpdatePackages"
+        self.press("space")
+        installs = self.says("Installing the new version") and self.stored("chosen_update") == "0.9.0"
+        self.press("space")
+        service.go_on()
+        self.report("the button installs exactly this version, once, and only with a signature", installs and self.becomes(
+            lambda: service.updated == [(2, ["qlyro;0.9.0-1;amd64;stable"])]))
+
+        self.session.stop(self.app)
+        self.set(chosen_update=VERSION)
+        service.known = "0.9.0"
+        self.start("--background")
+        self.report("the new version says once that it is installed", self.told(f"Qlyro {VERSION} is installed")
+                    and self.becomes(lambda: self.stored("chosen_update") == ""))
+        service.changed()
+        time.sleep(5)  # Until that notification is gone.
+        self.report("a version that the person knows is not told again", not self.in_messages("0.9.0"))
+        service.known = "0.9.1"
+        told = lambda: self.count_messages("Qlyro 0.9.1 is ready")
+        service.changed()
+        tells = self.told("Qlyro 0.9.1 is ready")
+        time.sleep(0.8)
+        self.session.move(960, 70)
+        time.sleep(0.5)
+        self.session.click(960, 70)
+        self.report("a click on its only notification opens the settings, where it comes first", tells
+                    and self.becomes(self.is_open_now) and ready("0.9.1")
+                    and names().index("Qlyro 0.9.1 is ready") < names().index("Start when I log in"))
+        service.changed()
+        time.sleep(1)
+        self.report("it is told only once", told() == 1)
+
+        service.source_is_on = False
+        service.changed()
+        self.report("a source that is switched off is told, without a button",
+                    self.says("Updates are switched off") and check not in names() and "Update" not in names())
+        self.report("the dot goes away with it", self.becomes(lambda: not dotted()))
+        service.source_is_on, service.known = True, None
+        service.changed()
+        self.says(newest)
+
+    def count_messages(self, words):
+        with open(self.session.path("messages.log"), errors="replace") as file:
+            return file.read().count(words)
+
+    def looks_at(self, name):
+        """A picture for a person to look at."""
+        folder = os.path.join(HERE, "../../target/check")
+        os.makedirs(folder, exist_ok=True)
+        self.session.screenshot(os.path.realpath(f"{folder}/window-{self.session.kind}-{name}.png"))
+
     def without_watcher(self):
         """All programs of a person share a small number of file watchers, so there can be none left."""
         self.session.stop(self.app)
@@ -640,7 +744,7 @@ class Check(AppCheck):
 
     def run(self):
         for part in (self.setup, self.history, self.tags, self.editing, self.settings, self.takes_effect, self.limits,
-                     self.shortcuts, self.ignored_apps, self.without_watcher, self.looks, self.undo_setup,
+                     self.shortcuts, self.ignored_apps, self.updates, self.without_watcher, self.looks, self.undo_setup,
                      self.transfer, self.no_complaints):
             part()
 

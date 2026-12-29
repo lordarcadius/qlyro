@@ -2,6 +2,23 @@
 
 Each settled choice and the reason for it. Dates are when it was decided.
 
+## 2026-12-28: Releases and updates
+- **A new version in `Cargo.toml` is a release.** Each push to `main` runs the checks. If the version is not out yet, GitHub makes the tag, the release with the text from `CHANGELOG.md`, and the package. Without a text for the version it stops before that.
+- **The pipeline looks at what is missing, not at what changed.** So a run that failed half-way can be started again. A version that is out is never replaced.
+- **The package is built in Ubuntu 22.04,** the oldest system that Qlyro supports, because a package needs the libraries of the system that it is built on. GitHub's own 22.04 machine ends in April 2027, so it runs in a container.
+- **The apt repository is a page of this project on GitHub Pages.** It needs no server and no account besides GitHub. It keeps the last five versions, and is made anew from the releases each time.
+- **The repository has a signing key of its own,** with the name Qlyro and no email address. The package brings the public part, and it counts for this source only. The private part is a secret of GitHub Actions, which only the signing step gets. Before anything goes online, the signature is checked with the public part.
+- **The key has no end date.** Otherwise each installed Qlyro would stop to update on that day.
+- **The package sets up the source at the first installation, and at an upgrade from a version before 0.1.3.** Later upgrades leave it alone, so a source that you switch off stays off. A removal takes it away.
+- **The app asks PackageKit, Ubuntu's own update service, and has no code for the internet or for admin rights.** Ubuntu shows its own password dialog, and refuses a package without a valid signature. An update goes on when the app that asked for it restarts in the middle of it.
+- **The app looks when the system has read its sources, which Ubuntu does once a day,** a minute after its start, and when you open Settings. Only the button "Check for updates" goes to the internet.
+- **One notification for each new version,** and none while you look at Settings. After that only a dot next to Settings tells about it. An update that waits comes first in Settings, and the group is the last one otherwise.
+- **After an update with the button, Qlyro says once that the new version is installed,** because its window closes on the way.
+- **A broken source of another app does not count as a failure of Qlyro's update.** PackageKit reports the whole check as failed then, but names the address.
+- **Known limits:**
+  - 0.1.2 and older know no source, so 0.1.3 must be installed by hand once.
+  - Without PackageKit, updates come through `apt` only, and Settings says that the service does not answer.
+
 ## 2026-12-28: An item that is copied from Qlyro moves to the top
 - **This goes for each copy from the popup and the main window,** also as plain text and with auto-paste. Vipul asked for it. The list is called Recent, and a repeated copy in an app moves to the top too. The limits also no longer remove an item first that is in use.
 - **A switch in Settings turns it off:** "Move an item to the top when I copy it". It is on by default, also for a history from before.

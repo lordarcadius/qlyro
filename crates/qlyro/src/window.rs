@@ -16,6 +16,7 @@ use crate::reader::{Content, Listing};
 use crate::rows;
 use crate::settings::SettingsPage;
 use crate::sidebar::{Place, Sidebar, TagAct, name_field, popover};
+use crate::updates::State as UpdateState;
 use crate::writer::Writer;
 
 const WIDTH: i32 = 980;
@@ -229,7 +230,19 @@ impl Window {
             },
         });
         window.connect();
+        window.show_update(&app.updates().state());
         window
+    }
+
+    pub fn show_update(&self, state: &UpdateState) {
+        let is_ready = matches!(state, UpdateState::Ready(_));
+        self.sidebar.mark_settings(is_ready);
+        self.settings.show_update(state);
+    }
+
+    /// Whether the person looks at the settings now.
+    pub fn shows_settings(&self) -> bool {
+        self.window.is_active() && self.state.place.get() == Place::Settings
     }
 
     /// On Wayland, GNOME brings only a window that appears anew to the front from the bar icon.

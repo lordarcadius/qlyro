@@ -34,6 +34,8 @@ pub struct Sidebar {
     fixed: [(Place, gtk::ToggleButton); 3],
     list: gtk::Box,
     scroll: gtk::ScrolledWindow,
+    /// Shows at Settings while an update waits there.
+    dot: gtk::Box,
     tags: RefCell<Vec<(Tag, gtk::ToggleButton, gtk::Button)>>,
     place: Cell<Place>,
 }
@@ -126,6 +128,15 @@ impl Sidebar {
         let heading = gtk::Box::builder().css_classes(["tags"]).build();
         heading.append(&title);
         heading.append(&new);
+        let dot = gtk::Box::builder()
+            .css_classes(["dot"])
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::Center)
+            .can_target(false)
+            .visible(false)
+            .build();
+        let settings = gtk::Overlay::builder().child(&fixed[2].1).build();
+        settings.add_overlay(&dot);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let scroll = gtk::ScrolledWindow::builder()
             .child(&list)
@@ -144,16 +155,23 @@ impl Sidebar {
         widget.append(&fixed[1].1);
         widget.append(&heading);
         widget.append(&scroll);
-        widget.append(&fixed[2].1);
+        widget.append(&settings);
         Self {
             widget,
             act,
             fixed,
             list,
             scroll,
+            dot,
             tags: RefCell::default(),
             place: Cell::new(Place::Items(Scope::All)),
         }
+    }
+
+    pub fn mark_settings(&self, on: bool) {
+        self.dot.set_visible(on);
+        let tip = on.then_some("A new version is ready");
+        self.fixed[2].1.set_tooltip_text(tip);
     }
 
     fn connect(act: &Handler, place: Place, button: &gtk::ToggleButton) {

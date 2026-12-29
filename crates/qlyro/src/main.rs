@@ -24,6 +24,7 @@ mod shortcuts;
 mod sidebar;
 mod theme;
 mod transfer;
+mod updates;
 mod window;
 mod worker;
 mod writer;

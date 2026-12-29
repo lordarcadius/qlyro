@@ -17,6 +17,8 @@ import time
 
 from gi.repository import Gio, GLib
 
+from packagekit import PackageKit
+
 SYSTEMD = """<node><interface name="org.freedesktop.systemd1.Manager">
 <method name="StartUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
 <method name="StopUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
@@ -90,6 +92,9 @@ class Session:
         """Starts a program inside the session."""
         log = open(self.path(os.path.basename(command[0]) + ".log"), "ab")
         options = {"env": self.env, "stdin": subprocess.DEVNULL, "stdout": log, "stderr": log} | options
+        if any(word.endswith("/qlyro") for word in command):
+            # It must not reach the real PackageKit, which could update the Qlyro of this PC.
+            options["env"] = options["env"] | {"DBUS_SYSTEM_BUS_ADDRESS": self.env["DBUS_SESSION_BUS_ADDRESS"]}
         program = subprocess.Popen(command, cwd=self.folder, start_new_session=True, **options)
         self.programs.append(program)
         return program
@@ -200,6 +205,7 @@ class Session:
         self.bus = Gio.DBusConnection.new_for_address_sync(
             address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None)
         self._answer_as_systemd()
+        self.packagekit = PackageKit(self.bus)
         threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
 
     def _answer_as_systemd(self):
