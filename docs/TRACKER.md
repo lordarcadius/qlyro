@@ -16,8 +16,8 @@ Status is one of: to do, building, testing, done. A feature is done only after i
 - Stage 4, Wayland: done, in the virtual machine with real logins and real apps. Vipul approved the helper on 2026-12-24. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
 - Stage 5: done as far as it goes without this PC. The package installs, upgrades and is removed cleanly in a virtual machine with a real Ubuntu 22.04 desktop, with real logins on X11 and Wayland. The Kronos check passed. It ran `cargo test` and read the code. The checks in the machine were run by Claude.
   - Open, for Vipul to do: install it on this PC, log in once with Wayland, and use it daily.
-- Stage 6, releases and updates: testing. Updates with `apt` and with the button work in the virtual machine, from a repository with a key for tests.
-  - Open: the real signing key, GitHub Pages, the first release, and an update from the real repository.
+- Stage 6, releases and updates: testing. Updates with `apt` and with the button work in the virtual machine, on X11 and Wayland from a repository with a key for tests, and on X11 from the real repository. Version 0.1.3 was the first release.
+  - Open: the Kronos check. For Vipul to do: install 0.1.3 on this PC by hand once, and keep the backup of the signing key somewhere safe.
 
 ## Stage 1 features
 
@@ -97,7 +97,7 @@ The names are the checks of `tools/package/check_package.py`.
 | Update with the button | pass | pass | `the app finds the new version and its news`, `without a password nothing changes`, `the button installs`, `it keeps the history, the settings and the shortcuts` |
 | A wrong signature is refused | pass | same service | `apt refuses a wrong signature`, `the app refuses it too`. The message also on Wayland: `a wrong signature is told apart` of `check_window.py` |
 | All states in Settings, the dot, and one notification | pass | pass | the update checks of `check_window.py`, tests in `updates.rs` |
-| Release with changelog, never twice | | | `test_changelog.py`. The workflow's build ran in a bare Ubuntu 22.04, and its other steps with a stand-in for GitHub. On GitHub itself: open until the first release |
+| Release with changelog, never twice | | | `test_changelog.py`. The workflow's build ran in a bare Ubuntu 22.04, and its other steps with a stand-in for GitHub. On GitHub itself: 0.1.3 came out on 2026-12-29 with its changelog and package |
 
 The names are the checks of `tools/package/check_updates.py`, unless another file is named.
 
