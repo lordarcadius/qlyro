@@ -1,4 +1,4 @@
-"""Answers Qlyro like PackageKit, so that a check can show each state and never reaches the real one of this PC."""
+"""Answers Qlyro like PackageKit, so that a check can show each state and never reaches the real one."""
 from gi.repository import Gio, GLib
 
 NAME, PATH = "org.freedesktop.PackageKit", "/org/freedesktop/PackageKit"

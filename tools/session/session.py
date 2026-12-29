@@ -57,9 +57,11 @@ def wait_for(what, check, seconds=20):
 
 
 class Session:
-    def __init__(self, kind):
-        assert kind in ("x11", "wayland")
+    def __init__(self, kind, window=False):
+        """With `window`, a person sees and uses an X11 session in a window on their own desktop."""
+        assert kind == "x11" or (kind == "wayland" and not window)
         self.kind = kind
+        self.window = window
         self.folder = tempfile.mkdtemp(prefix="qlyro-session-")
         self.programs = []
         self.env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "USER", "LOGNAME", "SHELL")}
@@ -93,7 +95,7 @@ class Session:
         log = open(self.path(os.path.basename(command[0]) + ".log"), "ab")
         options = {"env": self.env, "stdin": subprocess.DEVNULL, "stdout": log, "stderr": log} | options
         if any(word.endswith("/qlyro") for word in command):
-            # It must not reach the real PackageKit, which could update the Qlyro of this PC.
+            # It must not reach the real PackageKit, which could update the installed Qlyro.
             options["env"] = options["env"] | {"DBUS_SYSTEM_BUS_ADDRESS": self.env["DBUS_SESSION_BUS_ADDRESS"]}
         program = subprocess.Popen(command, cwd=self.folder, start_new_session=True, **options)
         self.programs.append(program)
@@ -259,8 +261,12 @@ class Session:
         read, write = os.pipe()
         open(cookie, "w").close()
         subprocess.run(["xauth", "-q", "-f", cookie, "add", ":0", ".", secrets.token_hex(16)], check=True)
-        self.run("Xvfb", "-displayfd", str(write), "-screen", "0", "1920x1080x24", "-auth", cookie,
-                 "-nolisten", "tcp", pass_fds=[write])
+        server, env = ["Xvfb", "-screen", "0", "1920x1080x24"], self.env
+        if self.window:
+            server = ["Xephyr", "-screen", "1440x810", "-title", "Qlyro test desktop (Ctrl+Shift sends all keys here)"]
+            env = {name: os.environ[name] for name in ("PATH", "DISPLAY", "XAUTHORITY") if name in os.environ}
+        self.server = self.run(*server, "-displayfd", str(write), "-auth", cookie, "-nolisten", "tcp",
+                               pass_fds=[write], env=env)
         os.close(write)
         with os.fdopen(read) as file:
             display = f":{file.readline().strip()}"

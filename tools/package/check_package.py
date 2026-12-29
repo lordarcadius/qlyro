@@ -18,7 +18,8 @@ SERVICES = ("qlyro.service", "qlyro-recorder.service")
 HELPER = "/usr/libexec/qlyro-paste"
 FILES = HELPER + """ /usr/bin/qlyro /usr/bin/qlyro-recorder /usr/lib/systemd/user/qlyro.service
 /usr/lib/systemd/user/qlyro-recorder.service /usr/share/applications/app.qlyro.desktop
-/usr/share/icons/hicolor/scalable/apps/app.qlyro.svg /usr/share/keyrings/qlyro.gpg /etc/apt/sources.list.d/qlyro.list"""
+/usr/share/icons/hicolor/scalable/apps/app.qlyro.svg /usr/share/keyrings/qlyro.gpg /etc/apt/sources.list.d/qlyro.list
+/usr/share/doc/qlyro/copyright /usr/share/doc/qlyro/THIRD_PARTY_NOTICES"""
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 KEY_FOLDER = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 OWN = f"['{KEY_FOLDER}custom0/']"
@@ -50,8 +51,10 @@ def build(version, key=b"no key", package_version=None):
     os.makedirs(copy + "/crates/qlyro/data/share/keyrings", exist_ok=True)
     with open(copy + "/crates/qlyro/data/share/keyrings/qlyro.gpg", "wb") as file:
         file.write(key)
-    subprocess.run(["cargo", "deb", "--quiet", "-p", "qlyro", "--deb-version", f"{package_version or version}-1",
-                    "--output", path], cwd=copy, env=os.environ | {"CARGO_TARGET_DIR": FOLDER + "/build"}, check=True)
+    subprocess.run(["cargo", "update", "--workspace", "--offline", "--quiet"], cwd=copy, check=True)
+    settings = {"CARGO_TARGET_DIR": FOLDER + "/build", "DEB_VERSION": f"{package_version or version}-1"}
+    subprocess.run(["scripts/build.sh", "package"], cwd=copy, env=os.environ | settings, check=True)
+    os.replace(f"{FOLDER}/build/debian/qlyro_{version}-1_amd64.deb", path)
     return path
 
 

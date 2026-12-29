@@ -1,0 +1,5 @@
+# The one Rust version for every computer and for GitHub.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

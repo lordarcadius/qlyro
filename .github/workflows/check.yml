@@ -1,0 +1,52 @@
+# Checks a pull request, and each push before a release. It ends with the package, as people get it.
+# It runs the same scripts as a developer, on a bare Ubuntu 22.04, so it tests the setup too.
+name: Check
+
+on:
+  pull_request:
+  workflow_call:
+    outputs:
+      version:
+        value: ${{ jobs.check.outputs.version }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check and build
+    runs-on: ubuntu-latest
+    # The package needs the libraries of the system that it is built on.
+    container: ubuntu:22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Install git and shellcheck
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git shellcheck
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/setup.sh --yes
+      - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Find what is new in this version
+        id: version
+        run: |
+          version=$(cargo pkgid --locked -p qlyro | sed 's/.*[#@]//')
+          python3 tools/release/changelog.py CHANGELOG.md "$version" > news.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: scripts/check.sh
+      - run: scripts/build.sh package
+      - run: mv target/debian/*.deb .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: |
+            *.deb
+            news.md
+          if-no-files-found: error

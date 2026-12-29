@@ -9,27 +9,28 @@ A clipboard manager for Ubuntu 22.04 (GNOME 42), on X11 and Wayland, written in 
 - `crates/qlyro-paste`: presses the paste shortcut on Wayland, and nothing else. The package installs it with admin rights, which it gives up at once. Keep it this small.
 - `crates/qlyro`: the app with the bar icon, popup, main window, notifications and setup (GTK 4). `app.rs` connects the parts. All database and picture work runs on the threads of `worker.rs`. `data/share` holds the files that the package installs.
 - `crates/qlyro/data/package`: what the package does for each logged-in person at an install, upgrade and removal.
+- `scripts`: setup, build, run and check, for people and for GitHub. The versions of Rust and cargo-deb are only in `rust-toolchain.toml` and `setup.sh`.
 - `tools/session`: runs both programs in hidden GNOME sessions, with real apps, keys and mouse.
 - `tools/package`: tests the package in a virtual machine with a real Ubuntu desktop.
-- `tools/release`: takes a release's text from `CHANGELOG.md`, and makes the signed apt repository. `.github/workflows/release.yml` runs both, and pushes the apt repository to `lordarcadius/apt`. The download page is in `lordarcadius/lordarcadius.github.io`.
+- `tools/release`: takes a release's text from `CHANGELOG.md`, and makes the signed apt repository. `notices.py` lists the licenses of the libraries for the package. `.github/workflows/release.yml` runs them after `check.yml`, and pushes the apt repository to `lordarcadius/apt`. The download page is in `lordarcadius/lordarcadius.github.io`.
 
 ## Commands
-- Build needs `libgtk-4-dev`
-- Test: `cargo test` (needs `Xvfb`)
-- Lint: `cargo clippy --all-targets -- -D warnings`
-- Format: `cargo fmt --check`
+`setup.sh`, `build.sh` and `check.sh` print their use when they get a word that they do not know.
+- Set up a PC: `./scripts/setup.sh`. With `--check` it only lists what is missing.
+- Build: `./scripts/build.sh debug`, `release` or `package`. The `.deb` is in `target/debian`. Installing it needs `package --install`.
+- Try the app on a desktop of its own, in a window: `./scripts/run.sh`
+- Checks of a pull request (format, lint, tests, scripts): `./scripts/check.sh`
+- Real apps on both sessions, about a minute: `./scripts/check.sh recorder`. Add `x11` or `wayland` to run one, also for `popup` and `window`.
+- App on both sessions, about two minutes: `./scripts/check.sh popup`. The path of a large history, made with `cargo bench -p qlyro-core --bench history -- /path/100k.db`, times the popup with it instead (needs `./scripts/build.sh release`).
+- Main window on both sessions, about four minutes: `./scripts/check.sh window`. `app_check.py` holds what it shares with the popup check, and `controls.py` reads the window through the accessibility service.
+- Pasting into real apps, about two minutes: `./scripts/check.sh paste`. It needs gedit, GNOME Terminal, Chrome, VS Code and LibreOffice.
+- Start at login and restart after a crash: `./scripts/check.sh login`
+- Install, upgrade and removal in a virtual machine, about five minutes: `./scripts/check.sh package`. The first run takes about ten minutes more and 9 GB in `target/vm`.
+- Updates with `apt` and with the app's button, in the virtual machine, about seven minutes: `./scripts/check.sh updates`
+- Pasting on Wayland, in the virtual machine, about half an hour: `./scripts/check.sh package-paste`. The first run adds Chrome, VS Code and LibreOffice to a second disk.
 - Speed with 100,000 items, about a minute: `cargo bench -p qlyro-core --bench history`
-- Real apps on both sessions, about a minute: `cargo build && python3 tools/session/check_recorder.py`. Add `x11` or `wayland` to run one.
-- App on both sessions, about two minutes: `cargo build && python3 tools/session/check_popup.py`. It takes `x11` and `wayland` too. The path of a large history, made with `cargo bench -p qlyro-core --bench history -- /path/100k.db`, times the popup with it instead (needs `cargo build --release`).
-- Main window on both sessions, about four minutes: `cargo build && python3 tools/session/check_window.py`. It takes `x11` and `wayland` too. `app_check.py` holds what it shares with the popup check, and `controls.py` reads the window through the accessibility service.
-- Pasting into real apps, about two minutes: `cargo build && python3 tools/session/check_paste.py`. It needs gedit, GNOME Terminal, Chrome, VS Code and LibreOffice.
-- Package: `cargo deb -p qlyro`, with `cargo install cargo-deb`. The file is in `target/debian`. To install it, copy it to `/tmp` and give `sudo apt install` that path. From the home folder, which `apt`'s own user cannot read, it prints a note about a download "unsandboxed as root".
-- Install, upgrade and removal in a virtual machine, about five minutes: `python3 tools/package/check_package.py`. The first run takes about ten minutes more and 9 GB in `target/vm`. It needs `qemu-system-x86`, `genisoimage` and access to `/dev/kvm`.
-- Updates with `apt` and with the app's button, in the virtual machine, about seven minutes: `python3 tools/package/check_updates.py`
-- Pasting on Wayland, in the virtual machine, about half an hour: `python3 tools/package/check_paste.py`. The first run adds Chrome, VS Code and LibreOffice to a second disk.
-- Changelog script: `python3 tools/release/test_changelog.py`
-- Release: change the version in `Cargo.toml`, run `cargo build` for `Cargo.lock`, add a part for it to `CHANGELOG.md`, and push `main`. GitHub does the rest.
-- Start at login and restart after a crash: `python3 tools/session/check_login.py`
+- Pictures of the README: `python3 tools/session/screenshots.py`, after `./scripts/build.sh`
+- Release: change the version in `Cargo.toml`, run `./scripts/build.sh` for `Cargo.lock`, add a part for it to `CHANGELOG.md`, and push `main`. GitHub does the rest.
 
 ## Rules
 - Every feature must work on X11 and Wayland. Test both.

@@ -1,4 +1,4 @@
-"""A virtual machine with a real Ubuntu 22.04 desktop. It needs no admin rights, and changes nothing on this PC.
+"""A virtual machine with a real Ubuntu 22.04 desktop. It needs no admin rights, and changes nothing on the computer that runs it.
 
 - Its files are in `target/vm`. The first start downloads and installs the desktop there.
 - Each `Machine` works on a disk of its own, which it deletes at the end.
