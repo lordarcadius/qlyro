@@ -32,7 +32,7 @@
 - Type recognition and filters, most-used sorting, app names, secret detection with auto-delete, ignore text patterns, middle-click clipboard, accent colour.
 
 ## What changes from Clipboard Indicator
-- **Freezes:** it runs inside GNOME Shell, so its slow work stops the whole desktop. In its code, a preview of one 10 MB text took about 0.4 s on the development PC. Qlyro is a separate process, and heavy work never runs in its window.
+- **Freezes:** it runs inside GNOME Shell, so its slow work stops the whole desktop. Qlyro is a separate process, and heavy work never runs in its window.
 - **Lost copies:** it ignores a copy made while the previous one is being saved. Qlyro queues it.
 - **Saving:** it rewrites the whole history on every copy. Qlyro writes only the new item.
 - **Bar text:** V1 shows an icon only, not the copied text in the bar.

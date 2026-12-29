@@ -15,7 +15,9 @@ Each settled choice and the reason for it. Dates are when it was decided.
 - **The text of the first release is longer than its part in `CHANGELOG.md`,** because it also says what Qlyro is. It was written on GitHub after the release. Later releases take their text from `CHANGELOG.md` as before.
 
 ## 2026-12-29: A small package from a fast build
-- **The release build makes most code small, and only storage, search and pictures fast.** The package went from 3.7 to 2.9 MB, a clean build takes 56 instead of 62 seconds, and a search is as fast as before. With everything small, a search took up to 46% longer. See `BENCHMARKS.md`.
+- **The release build makes most code small, and only storage and search fast.** The package went from 3.7 to 2.9 MB, a clean build takes 56 instead of 62 seconds, and a search is about as fast as before. With everything small, a search took up to 46% longer. See `BENCHMARKS.md`.
+- **Reading a picture is a little slower with it.** A preview of a large picture takes 7 to 42 ms longer. That happens on a `Worker`, so nothing waits for it. The old speed needs the picture libraries and the app itself at level 3, and a package of 3.3 MB.
+- **After 20 popups on X11 the app holds 64 to 66 MB instead of 60 MB.** After the start, and on Wayland, it holds the same as before. The target is 100 MB.
 - **The compiler works on 16 parts of each library at once.** One part with full link-time optimization gives 0.2 MB less, but its last steps run on one core, and the build takes 40 seconds longer.
 - **cargo-deb compresses the package with `xz` as it is.** A higher level did not make it smaller, and `zstd` made it larger.
 - **No build uses a cache.** A clean build needs none to be fast, and a cache can hide a missing file.
