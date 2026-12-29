@@ -2,6 +2,11 @@
 
 What is new in each version of Qlyro. A release takes its text from here.
 
+## 0.1.3
+
+- You can update Qlyro together with your other apps, or with a button in its settings.
+- The settings show which version you have, and what is new in the next one.
+
 ## 0.1.2
 
 - An item that you copy from Qlyro moves to the top. You can turn this off in Settings.
